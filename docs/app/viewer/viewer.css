@@ -109,11 +109,19 @@ html, body {
 
 #zoom-level {
   min-width: 46px;
+  height: 28px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  font: inherit;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   text-align: center;
   color: var(--fg-dim);
+  cursor: pointer;
 }
+#zoom-level:hover, #zoom-level:focus-visible { background: #2e323a; color: var(--fg); outline: none; }
 
 /* ------------------------------------------------------------------ stage */
 
@@ -314,7 +322,7 @@ html, body {
 }
 
 #pageno {
-  min-width: 92px;
+  min-width: 128px;
   font-size: 12.5px;
   font-variant-numeric: tabular-nums;
   color: var(--fg-dim);
@@ -322,7 +330,7 @@ html, body {
   white-space: nowrap;
 }
 #pageinput {
-  width: 42px;
+  width: 68px;
   padding: 3px 5px;
   border: 1px solid var(--line);
   border-radius: 6px;

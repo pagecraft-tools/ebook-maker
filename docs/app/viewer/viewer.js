@@ -29,6 +29,7 @@ let cur = 0;               // 현재 스프레드 index
 let onePage = false;       // 한 쪽 보기
 let onePageForced = null;  // 사용자가 직접 토글했으면 true/false
 let animating = false;
+let sliding = false;       // 하단 슬라이더를 끄는 중
 let pageW = 0, pageH = 0;
 
 let scale = 1, panX = 0, panY = 0;
@@ -303,6 +304,27 @@ async function goToSpread(idx) {
   swapTier();
   syncUI();
   preloadAround(cur);
+  pushHash();
+
+  // 넘기는 동안 슬라이더로 다른 쪽을 골랐으면 이제 그리로 간다
+  if (pendingJump !== null) { const j = pendingJump; pendingJump = null; jumpToSpread(j); }
+}
+
+/** 넘김 애니메이션 없이 곧바로 그 스프레드를 보여 준다(하단 슬라이더용).
+ *
+ *  슬라이더를 끌면 input 이벤트가 연달아 오는데, 바로 옆 쪽이면 goToSpread가
+ *  넘김 애니메이션을 시작하고 그동안(0.6초) 들어온 이동은 전부 버려졌다.
+ *  그래서 손을 놓은 자리와 실제 쪽이 어긋나고 버벅여 보였다. 슬라이더는
+ *  애니메이션 없이 바로 옮기고, 넘기는 중이면 끝난 뒤 마지막 자리로 간다.
+ */
+let pendingJump = null;
+function jumpToSpread(idx) {
+  idx = clamp(idx, 0, spreads.length - 1);
+  if (animating) { pendingJump = idx; return; }
+  if (idx === cur) { syncUI(); return; }
+  resetZoom(true);
+  cur = idx;
+  render(true);
   pushHash();
 }
 
@@ -626,7 +648,8 @@ function syncUI() {
   const s = spreads[cur] || [null, 1];
   const shown = [s[0], s[1]].filter(Boolean);
   pageInput.value = shown.join("–");
-  slider.value = String(firstPageOf(s) || 1);
+  // 끄는 중에 값을 덮어쓰면 두 쪽 보기에서 손잡이가 짝수 쪽으로 튕겨 버벅인다
+  if (!sliding) slider.value = String(firstPageOf(s) || 1);
   $("#zoom-level").textContent = Math.round(scale * 100) + "%";
   setNavDisabled(false);
   const marked = bookmarkedHere() != null;
@@ -830,7 +853,26 @@ function bindEvents() {
   $$(".panel .close").forEach((b) => b.onclick = () => closePanels());
   $("#scrim").onclick = closePanels;
 
-  slider.oninput = () => { stopPlaying(); goToPage(slider.value); };
+  // 끄는 동안: 쪽 번호는 바로 보여 주고, 화면은 잠깐 멎을 때마다 애니메이션 없이 옮긴다
+  let slideTimer = 0;
+  const slideTo = () => jumpToSpread(spreadOfPage(clamp(+slider.value, 1, M.pageCount)));
+  slider.oninput = () => {
+    stopPlaying();
+    sliding = true;
+    const s = spreads[spreadOfPage(clamp(+slider.value, 1, M.pageCount))] || [];
+    pageInput.value = [s[0], s[1]].filter(Boolean).join("–");
+    clearTimeout(slideTimer);
+    slideTimer = setTimeout(slideTo, 40);
+  };
+  slider.onchange = () => {
+    clearTimeout(slideTimer);
+    sliding = false;
+    slideTo();
+  };
+  slider.addEventListener("pointerup", () => { sliding = false; });
+  slider.addEventListener("blur", () => { sliding = false; syncUI(); });
+
+  $("#zoom-level").onclick = () => setZoom(1);
   pageInput.onchange = () => { stopPlaying(); goToPage(pageInput.value.split(/[–-]/)[0]); };
   pageInput.onfocus = () => pageInput.select();
 

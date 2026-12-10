@@ -386,6 +386,106 @@ def extract_toc(doc, keep_filenames: bool = False) -> tuple[list[dict], int]:
     return toc, dropped
 
 
+_TOC_NUM = re.compile(r"^\s*(?:p\.?\s*)?(\d{1,3})\s*$", re.I)
+_TOC_TRAIL = re.compile(r"^(.*?\S)[\s.·…‥_\-]{2,}(\d{1,3})\s*$")
+_TOC_WORD = re.compile(r"contents|목\s*차|차\s*례", re.I)
+
+
+def detect_toc_page(doc, plan, search_index: list[dict], n_pages: int,
+                    max_scan: int = 10) -> tuple[list[dict], int | None, list[dict]]:
+    """북마크가 없는 PDF에서 앞쪽의 '목차 페이지'를 찾아 목차로 만든다.
+
+    목차 페이지는 보통 [제목  쪽번호] 줄이 세로로 늘어선 모양이다. 같은 높이에 있는
+    글자끼리 한 줄로 묶고, 숫자 칸 오른쪽 글자를 제목, 왼쪽 글자를 상위 묶음(단계 1)으로
+    본다. 인쇄된 쪽번호와 PDF 쪽 순서가 어긋나는 경우(표지 등)는 그 쪽 본문에 해당 숫자가
+    찍혀 있는지로 보정값을 찾는다.
+    돌려주는 값: (목차, 목차가 있는 출력 쪽, 그 쪽에 덧붙일 클릭 영역들)
+    """
+    best = None
+    for i, (src, clip) in enumerate(plan[:max_scan]):
+        page = doc[src]
+        rect = plan_rect(doc, src, clip)
+        pw, ph = rect.width, rect.height
+        lines = []
+        for b in page.get_text("dict", clip=rect)["blocks"]:
+            for l in b.get("lines", []):
+                t = "".join(s["text"] for s in l["spans"]).strip()
+                if t:
+                    lines.append((fitz.Rect(l["bbox"]), t))
+
+        entries = []   # (num, title, group, rowRect)
+        used = set()
+        for k, (r, t) in enumerate(lines):
+            m = _TOC_NUM.match(t)
+            if m:
+                cy, h = (r.y0 + r.y1) / 2, max(4, r.height)
+                row = [(j, rr, tt) for j, (rr, tt) in enumerate(lines)
+                       if j != k and abs((rr.y0 + rr.y1) / 2 - cy) < h * 0.5
+                       and not _TOC_NUM.match(tt)]
+                right = sorted([x for x in row if x[1].x0 >= r.x1 - 1], key=lambda x: x[1].x0)
+                left = sorted([x for x in row if x[1].x1 <= r.x0 + 1], key=lambda x: x[1].x0)
+                if right:
+                    title = " ".join(x[2] for x in right)
+                    group = " ".join(x[2] for x in left) or None
+                elif left:
+                    title, group = " ".join(x[2] for x in left), None
+                else:
+                    continue
+                box = fitz.Rect(r)
+                for x in row:
+                    box |= x[1]
+                    used.add(x[0])
+                entries.append((int(m.group(1)), title, group, box))
+                continue
+            m = _TOC_TRAIL.match(t)
+            if m and k not in used:
+                entries.append((int(m.group(2)), m.group(1).strip(), None, fitz.Rect(r)))
+
+        if len(entries) < 3:
+            continue
+        entries.sort(key=lambda e: (e[3].y0, e[3].x0))
+        nums = [e[0] for e in entries]
+        rising = sum(1 for a, b in zip(nums, nums[1:]) if b >= a)
+        if rising < (len(nums) - 1) * 0.8 or max(nums) > n_pages + 10:
+            continue
+        has_word = bool(_TOC_WORD.search(search_index[i]["text"][:400]))
+        score = len(entries) + (5 if has_word else 0)
+        if best is None or score > best[0]:
+            best = (score, i, entries, pw, ph, rect)
+
+    if best is None:
+        return [], None, []
+    _, toc_out, entries, pw, ph, rect = best
+
+    # 인쇄된 쪽번호 → 실제 출력 쪽 보정값
+    def hits(off):
+        n = 0
+        for num, *_ in entries:
+            p = num + off
+            if 1 <= p <= n_pages:
+                toks = set(search_index[p - 1]["text"].split())
+                if str(num) in toks or f"{num:02d}" in toks:
+                    n += 1
+        return n
+    off = max(range(-6, 7), key=lambda o: (hits(o), -abs(o)))
+    if hits(off) == 0:
+        off = 0
+
+    toc, clicks, last_group = [], [], None
+    for num, title, group, box in entries:
+        p = num + off
+        if not (1 <= p <= n_pages):
+            continue
+        if group and group != last_group:
+            toc.append({"level": 1, "title": group, "page": p})
+            last_group = group
+        toc.append({"level": 2 if last_group else 1, "title": title, "page": p})
+        clicks.append({"box": [_n01((box.x0 - rect.x0) / pw), _n01((box.y0 - rect.y0) / ph),
+                               _n01((box.x1 - rect.x0) / pw), _n01((box.y1 - rect.y0) / ph)],
+                       "page": p})
+    return toc, toc_out, clicks
+
+
 # --------------------------------------------------------------------------- #
 # 메인
 # --------------------------------------------------------------------------- #
@@ -858,6 +958,14 @@ def build(args: argparse.Namespace) -> int:
                 t["page"] = src_to_out.get(t["page"] - 1, 1)
             toc.sort(key=lambda t: t["page"])
         print(f" 단어 {n_words:,}개 / 링크 {n_links}개 / 목차 {len(toc)}항목")
+        if not toc:
+            # 북마크가 없으면 PDF 안의 목차 페이지를 읽어 목차를 만든다
+            toc, toc_out, clicks = detect_toc_page(doc, plan, search_index, n_pages)
+            if toc:
+                print(f"  목차 페이지({toc_out + 1}쪽)에서 목차 {len(toc)}항목을 읽었습니다")
+                # 이미 링크가 걸린 목차 페이지는 그대로 둔다
+                if not any("page" in l for l in links[toc_out]):
+                    links[toc_out].extend(clicks)
 
     if dropped:
         print(f"  ⚠ 파일명으로 된 북마크 {dropped}개를 목차에서 제외했습니다 "

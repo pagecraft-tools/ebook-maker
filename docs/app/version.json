@@ -1,7 +1,13 @@
 {
-    "version":  "2026.11.27-2",
-    "note":  "새 배포 주소(pagecraft-tools)로 이전",
+    "version":  "2026.12.10-1",
+    "note":  "뷰어: 100% 버튼, 목차 페이지에서 목차 자동 생성, 슬라이더 이동 개선, 쪽번호 칸 넓힘",
     "files":  [
+                  {
+                      "path":  "__pycache__/pdf2ebook.cpython-312.pyc",
+                      "url":  "__pycache__/pdf2ebook.cpython-312.pyc",
+                      "sha256":  "628bca52e79d8f3dd9458afe0fbfafebd2d9b2308ae8b395c32db90358ecb47a",
+                      "bytes":  66280
+                  },
                   {
                       "path":  "ebook-gui.ps1",
                       "url":  "ebook-gui.ps1",
@@ -41,8 +47,8 @@
                   {
                       "path":  "pdf2ebook.py",
                       "url":  "pdf2ebook.py",
-                      "sha256":  "453c64eaff2ab031289342c63ec3c9d1215069fb677753eb339d66991fd8a30c",
-                      "bytes":  47577
+                      "sha256":  "438a9501d51b70e85188b40412691dc3a4c40630ea76c3ecf241fdc7a8392e85",
+                      "bytes":  52536
                   },
                   {
                       "path":  "제목바꾸기.bat",
@@ -83,20 +89,20 @@
                   {
                       "path":  "viewer/index.html",
                       "url":  "viewer/index.html",
-                      "sha256":  "430b6079bc27778440d8a2574b60fa4fa6988a0e71fef982decec3a9bebc2dfd",
-                      "bytes":  6107
+                      "sha256":  "f5e08a46a101bc95c05131f148f599ef97ce1628c35dbfa51ae15e58fecf0f4e",
+                      "bytes":  6178
                   },
                   {
                       "path":  "viewer/viewer.css",
                       "url":  "viewer/viewer.css",
-                      "sha256":  "6e9b15d8a3ab1b6481d25118e8872c6dbff9170da885b3e698d7ce3fe52eac97",
-                      "bytes":  16684
+                      "sha256":  "adb0163257d550b55254c96f98689b92a9c3df2184a9fbd3587cc537927b274c",
+                      "bytes":  16920
                   },
                   {
                       "path":  "viewer/viewer.js",
                       "url":  "viewer/viewer.js",
-                      "sha256":  "9ba868962cce5b097a942545d8255795c391ee9bde02598bdbc46877ebccd093",
-                      "bytes":  39162
+                      "sha256":  "b64eea3d21dc910302bedc0be02532769ba70000b70c05e1020da0702ed9d773",
+                      "bytes":  41044
                   },
                   {
                       "path":  "viewer/web.config",
