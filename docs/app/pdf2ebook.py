@@ -82,7 +82,7 @@ def save_png(img: "Image.Image", dst: Path) -> None:
 
     사보·회보 지면은 대부분 '검은 본문 글씨 + 브랜드 색 몇 가지'라 실제로 쓰는
     색이 몇백 개뿐이다. 이런 지면은 256색 PNG가 24비트 PNG보다 2~3배 작으면서
-    눈으로는 구분되지 않는다(대한보건 회보 기준 47쪽 전부 해당).
+    눈으로는 구분되지 않는다(실제 회보 47쪽으로 확인, 전부 해당).
 
     사진이 많은 지면은 그라데이션이 띠로 뭉치므로 그대로 24비트 무손실로 굽는다.
     어느 쪽이든 확장자는 .png 하나라, 뷰어도 서버도 신경 쓸 것이 없다.
@@ -833,6 +833,11 @@ def build(args: argparse.Namespace) -> int:
     cols = args.split or 1
     plan, trimmed = build_page_plan(doc, cols, args.split_order, args.rtl,
                                     not args.no_trim)
+    # 인쇄용 표지는 [뒤표지|앞표지]가 한 판이라, 낱장으로 내보내면 뒤표지가 맨 앞에 온다.
+    # 그대로 두면 표지가 안 보일 뿐 아니라 펼침면 좌우 짝도 전부 한 쪽씩 밀린다.
+    if args.back_first:
+        plan = plan[1:] + plan[:1]
+        print("  첫 장(뒤표지)을 맨 뒤로 옮겼습니다")
     n_pages = len(plan)
 
     # 원본 쪽 → 그 쪽이 처음 나오는 출력 쪽 (목차·쪽이동 링크를 옮길 때 쓴다)
@@ -844,7 +849,8 @@ def build(args: argparse.Namespace) -> int:
     # 디자인이 이어진다. 그래서 이 경우에만 처음부터 두 쪽씩 펼친다.
     if args.spread_start is None:
         reading = (args.split_order or "reading").strip().lower() == "reading"
-        args.spread_start = 0 if (cols == 2 and reading) else 1
+        # 뒤표지를 뒤로 보냈으면 이제 1쪽이 앞표지이므로 혼자 선다
+        args.spread_start = 0 if (cols == 2 and reading and not args.back_first) else 1
 
     # doc.close() 이후에는 page 객체를 쓸 수 없으므로 필요한 치수를 먼저 확보한다
     r0 = plan_rect(doc, *plan[0])
@@ -953,7 +959,7 @@ def build(args: argparse.Namespace) -> int:
     else:
         toc, dropped = extract_toc(doc, args.keep_file_bookmarks)
         # 북마크의 쪽 번호는 원본 기준이라, 분할·재배열했으면 옮겨 줘야 한다
-        if cols > 1:
+        if cols > 1 or args.back_first:
             for t in toc:
                 t["page"] = src_to_out.get(t["page"] - 1, 1)
             toc.sort(key=lambda t: t["page"])
@@ -1083,6 +1089,8 @@ def main() -> int:
                    help="--split 이후의 쪽 순서.  reading=자른 그대로(기본), "
                         "saddle=중철 배열 풀기(2등분 전용), 또는 왼쪽 칸부터 차례로 "
                         "그 칸이 몇 쪽인지 나열 (예: \"6,7,8,1,2,3,4,5\")")
+    g.add_argument("--back-first", action="store_true",
+                   help="PDF 첫 장이 뒤표지일 때, 그 장을 맨 뒤로 보낸다")
     g.add_argument("--no-trim", action="store_true",
                    help="재단여백(TrimBox 바깥 3mm 등)을 떼지 않고 그대로 쓴다")
     g.add_argument("--spread-start", type=int, default=None, choices=(0, 1),

@@ -1,12 +1,12 @@
 {
-    "version":  "2026.12.15-3",
-    "note":  "창 아래쪽에 버전 번호와 최신 여부 표시",
+    "version":  "2026.12.15-4",
+    "note":  "첫 장이 뒤표지인 PDF를 위한 «맨 뒤로 보내기» 체크칸 추가",
     "files":  [
                   {
                       "path":  "ebook-gui.ps1",
                       "url":  "ebook-gui.ps1",
-                      "sha256":  "7b73db187c0be25da4b5335da089f1a0d5e3266be24bccfc18951b914dd46c2d",
-                      "bytes":  32835
+                      "sha256":  "f4db4e36f6e7257e7d7030ab32db3d838960e36d919acaafb8ec6a851280d24f",
+                      "bytes":  33739
                   },
                   {
                       "path":  "icon.ico",
@@ -41,8 +41,8 @@
                   {
                       "path":  "pdf2ebook.py",
                       "url":  "pdf2ebook.py",
-                      "sha256":  "438a9501d51b70e85188b40412691dc3a4c40630ea76c3ecf241fdc7a8392e85",
-                      "bytes":  52536
+                      "sha256":  "68eef849822e42147f6925f6433abcda28701bb7b5c02e373c00a919bb35113d",
+                      "bytes":  53181
                   },
                   {
                       "path":  "제목바꾸기.bat",
