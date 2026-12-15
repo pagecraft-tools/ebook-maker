@@ -1,12 +1,12 @@
 {
-    "version":  "2026.12.15-2",
-    "note":  "끌어다 놓기 방식의 미리보기를 내 PC에서만 열리게 제한",
+    "version":  "2026.12.15-3",
+    "note":  "창 아래쪽에 버전 번호와 최신 여부 표시",
     "files":  [
                   {
                       "path":  "ebook-gui.ps1",
                       "url":  "ebook-gui.ps1",
-                      "sha256":  "3ab5af7f4beb7ecba815b977439817ceac7a3eac5fa5b1ab88a448b6de4e5a39",
-                      "bytes":  30303
+                      "sha256":  "7b73db187c0be25da4b5335da089f1a0d5e3266be24bccfc18951b914dd46c2d",
+                      "bytes":  32835
                   },
                   {
                       "path":  "icon.ico",
