@@ -1,13 +1,7 @@
 {
-    "version":  "2026.12.10-1",
-    "note":  "뷰어: 100% 버튼, 목차 페이지에서 목차 자동 생성, 슬라이더 이동 개선, 쪽번호 칸 넓힘",
+    "version":  "2026.12.15-1",
+    "note":  "넘길 때 책등 옆에 다음 장이 비치던 문제 수정, 자동 업데이트 404 수정",
     "files":  [
-                  {
-                      "path":  "__pycache__/pdf2ebook.cpython-312.pyc",
-                      "url":  "__pycache__/pdf2ebook.cpython-312.pyc",
-                      "sha256":  "628bca52e79d8f3dd9458afe0fbfafebd2d9b2308ae8b395c32db90358ecb47a",
-                      "bytes":  66280
-                  },
                   {
                       "path":  "ebook-gui.ps1",
                       "url":  "ebook-gui.ps1",
@@ -95,8 +89,8 @@
                   {
                       "path":  "viewer/viewer.css",
                       "url":  "viewer/viewer.css",
-                      "sha256":  "adb0163257d550b55254c96f98689b92a9c3df2184a9fbd3587cc537927b274c",
-                      "bytes":  16920
+                      "sha256":  "ce33fca952f9468ac569fef41f27a4ff494d059cf92d6b0cd275f3672df957e3",
+                      "bytes":  17145
                   },
                   {
                       "path":  "viewer/viewer.js",

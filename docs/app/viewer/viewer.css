@@ -223,7 +223,9 @@ html, body {
   overflow: hidden;
   backface-visibility: hidden;
   background: var(--page-bg);
-  box-shadow: 0 6px 28px rgba(0,0,0,.45);
+  /* 여기에 box-shadow를 주지 말 것. 번진 그림자가 접히는 축을 넘어가면
+     브라우저가 3D 앞뒤를 잘못 잘라, 넘기는 동안 책등 옆에 밑장이 띠처럼
+     비쳐 보인다. 넘김 음영은 아래 ::after가 맡는다. */
 }
 .flipper .face.back { transform: rotateY(180deg); }
 .flipper .face img { display: block; width: 100%; height: 100%; object-fit: fill; }

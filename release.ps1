@@ -76,8 +76,10 @@ $rename = @{
 $skip = @('version.json', 'source.json', 'settings.json', 'update.log')
 
 $files = @()
+# 파이썬이 남기는 캐시는 git에 안 올라간다. 목록에만 끼면 받는 쪽이 404로 멈춰
+# 설치·자동 업데이트가 통째로 실패한다(2026.12.10-1에서 실제로 겪었다).
 Get-ChildItem -LiteralPath $appDir -Recurse -File |
-    Where-Object { $skip -notcontains $_.Name } |
+    Where-Object { $skip -notcontains $_.Name -and $_.FullName -notmatch '\\__pycache__\\' -and $_.Extension -ne '.pyc' } |
     Sort-Object FullName |
     ForEach-Object {
         $rel = $_.FullName.Substring($appDir.Length + 1) -replace '\\', '/'
