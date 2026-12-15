@@ -216,7 +216,8 @@ if ($ans -match '^[Yy]') {
     Say ''
     Say '  미리보기 서버 실행 중 — 확인이 끝나면 Ctrl+C 를 누르세요.' 'Yellow'
     Say ''
-    & $py -m http.server 8000 --directory $out
+    # --bind 127.0.0.1 을 빼지 말 것. 없으면 같은 사내망의 다른 PC에서도 열린다.
+    & $py -m http.server 8000 --bind 127.0.0.1 --directory $out
 } else {
     Start-Process explorer.exe $out
 }

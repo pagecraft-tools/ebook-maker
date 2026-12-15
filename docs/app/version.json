@@ -1,6 +1,6 @@
 {
-    "version":  "2026.12.15-1",
-    "note":  "넘길 때 책등 옆에 다음 장이 비치던 문제 수정, 자동 업데이트 404 수정",
+    "version":  "2026.12.15-2",
+    "note":  "끌어다 놓기 방식의 미리보기를 내 PC에서만 열리게 제한",
     "files":  [
                   {
                       "path":  "ebook-gui.ps1",
@@ -35,8 +35,8 @@
                   {
                       "path":  "make-ebook.ps1",
                       "url":  "make-ebook.ps1",
-                      "sha256":  "922ffad8fc50917e09980a2ff30a2074ffe35d7a2919f6bac74e22df110f7361",
-                      "bytes":  9714
+                      "sha256":  "4d4efb973aa8824d2195d337042125595956602806b949954bb79cb933f58567",
+                      "bytes":  9834
                   },
                   {
                       "path":  "pdf2ebook.py",
