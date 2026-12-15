@@ -392,24 +392,83 @@ $lblStatus = New-Label '' 32 756 596 46 $null $gray
 # 완료 뒤 버튼들
 $btnOpen = New-Object System.Windows.Forms.Button
 $btnOpen.Text = '결과 폴더 열기'
-$btnOpen.Location = New-Object System.Drawing.Point(32, 806)
-$btnOpen.Size = New-Object System.Drawing.Size(190, 40)
+$btnOpen.Location = New-Object System.Drawing.Point(32, 800)
+$btnOpen.Size = New-Object System.Drawing.Size(190, 36)
 $btnOpen.Visible = $false
 $form.Controls.Add($btnOpen)
 
 $btnView = New-Object System.Windows.Forms.Button
 $btnView.Text = '미리 보기'
-$btnView.Location = New-Object System.Drawing.Point(235, 806)
-$btnView.Size = New-Object System.Drawing.Size(190, 40)
+$btnView.Location = New-Object System.Drawing.Point(235, 800)
+$btnView.Size = New-Object System.Drawing.Size(190, 36)
 $btnView.Visible = $false
 $form.Controls.Add($btnView)
 
 $btnAgain = New-Object System.Windows.Forms.Button
 $btnAgain.Text = '다른 PDF 변환'
-$btnAgain.Location = New-Object System.Drawing.Point(438, 806)
-$btnAgain.Size = New-Object System.Drawing.Size(190, 40)
+$btnAgain.Location = New-Object System.Drawing.Point(438, 800)
+$btnAgain.Size = New-Object System.Drawing.Size(190, 36)
 $btnAgain.Visible = $false
 $form.Controls.Add($btnAgain)
+
+<#
+  맨 아래 버전 표시.
+
+  업데이트는 실패해도 조용히 넘어가게 되어 있어서, 이게 없으면 지금 쓰는 것이
+  최신인지 알 길이 없다. 그래서 번호만 적지 않고 사이트의 번호와 견줘 보여 준다.
+  업데이트 자체는 launcher.ps1이 한다. 여기서는 확인만 한다.
+#>
+$lblVer = New-Label '' 32 840 596 20 $fontHint $gray
+$lblVer.TextAlign = 'MiddleRight'
+
+function Read-AppJson([string]$name) {
+    try {
+        Get-Content -LiteralPath (Join-Path $root $name) -Raw -Encoding UTF8 -ErrorAction Stop |
+            ConvertFrom-Json
+    } catch { $null }
+}
+$script:myVer = [string](Read-AppJson 'version.json').version
+$srcBase      = [string](Read-AppJson 'source.json').base
+
+function Show-Version([string]$note, $color) {
+    $v = if ($script:myVer) { $script:myVer } else { '알 수 없음' }
+    $lblVer.Text = "버전 $v" + $(if ($note) { "   ·   $note" })
+    $lblVer.ForeColor = $color
+}
+
+$verTimer = New-Object System.Windows.Forms.Timer
+$verTimer.Interval = 200
+$verTimer.Add_Tick({
+    if (-not $script:verJob.IsCompleted) { return }
+    $verTimer.Stop()
+    $latest = ''
+    try { $latest = [string]($script:verPs.EndInvoke($script:verJob) | Select-Object -Last 1) } catch {}
+    $script:verPs.Dispose()
+    if (-not $latest) {
+        Show-Version '인터넷에 연결되지 않아 최신인지 확인하지 못했습니다' $gray
+    } elseif ($latest -eq $script:myVer) {
+        Show-Version '✓ 최신 버전입니다' ([System.Drawing.Color]::FromArgb(30, 132, 73))
+    } else {
+        Show-Version "새 버전 $latest 있음 — 창을 닫고 다시 실행하세요" ([System.Drawing.Color]::FromArgb(200, 60, 40))
+    }
+})
+
+if ($srcBase) {
+    Show-Version '최신인지 확인하는 중…' $gray
+    # 따로 돌린다. 인터넷이 느려도 창이 멈추면 안 된다.
+    $script:verPs = [PowerShell]::Create().AddScript({
+        param($base)
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        $u = $base.TrimEnd('/') + '/version.json?t=' + [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+        $r = Invoke-WebRequest -Uri $u -TimeoutSec 8 -UseBasicParsing
+        $s = [Text.Encoding]::UTF8.GetString($r.RawContentStream.ToArray()).TrimStart([char]0xFEFF)
+        ($s | ConvertFrom-Json).version
+    }).AddArgument($srcBase)
+    $script:verJob = $script:verPs.BeginInvoke()
+    $verTimer.Start()
+} else {
+    Show-Version '' $gray      # 설치본이 아니면(개발 폴더) 번호만
+}
 
 # ----------------------------------------------------------------- 동작
 
