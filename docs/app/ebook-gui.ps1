@@ -246,7 +246,25 @@ $btnPick.Location = New-Object System.Drawing.Point(492, 132)
 $btnPick.Size = New-Object System.Drawing.Size(136, 36)
 $form.Controls.Add($btnPick)
 
-$null = New-Label '이 창 위로 PDF 파일을 끌어다 놓아도 됩니다.' 34 174 560 22 $fontHint $gray
+$null = New-Label '이 창 위로 PDF 파일을 끌어다 놓아도 됩니다.' 34 174 330 22 $fontHint $gray
+
+# 인쇄용 표지를 낱장으로 나눈 PDF는 뒤표지가 첫 장으로 온다. 책마다 다르므로
+# '다른 PDF 변환'을 누르면 다시 꺼진다.
+$chkBack = New-Object System.Windows.Forms.CheckBox
+$chkBack.Text = '첫 장이 뒤표지예요 (맨 뒤로 보내기)'
+$chkBack.Font = $fontHint
+$chkBack.Location = New-Object System.Drawing.Point(372, 172)
+$chkBack.Size = New-Object System.Drawing.Size(256, 26)
+$form.Controls.Add($chkBack)
+
+$tipBack = New-Object System.Windows.Forms.ToolTip
+$tipBack.InitialDelay = 300
+$tipBack.AutoPopDelay = 30000
+$tipBack.SetToolTip($chkBack, @'
+PDF를 열었을 때 1쪽이 뒤표지, 2쪽이 앞표지이면 켜세요.
+1쪽을 맨 뒤로 보내서 앞표지부터 시작하게 합니다.
+PDF 원본은 바뀌지 않습니다.
+'@)
 
 # ② 제목
 $null = New-Label '② 이북 제목' 32 212 300 24 $fontStep $null
@@ -510,6 +528,7 @@ $form.Add_DragDrop({
 function Set-Busy([bool]$busy) {
     $btnPick.Enabled  = -not $busy
     $btnOut.Enabled   = -not $busy
+    $chkBack.Enabled  = -not $busy
     $chkSplit.Enabled = -not $busy
     $cboCols.Enabled  = (-not $busy) -and $chkSplit.Checked
     $txtOrder.Enabled = (-not $busy) -and $chkSplit.Checked
@@ -655,6 +674,7 @@ $btnGo.Add_Click({
     $pyArgs = @('-u', "`"$pyScript`"", "`"$($script:pdfPath)`"", '-o', "`"$($script:outDir)`"",
                 '--title', "`"$title`"", '--format', $fmt, '--clean', '--zip',
                 '--mode', @('high', 'medium', 'light')[$cboMode.SelectedIndex])
+    if ($chkBack.Checked) { $pyArgs += '--back-first' }
     # 한 장에 여러 쪽이 들어 있는 PDF는 칸별로 갈라 쪽 단위로 만든다
     if ($chkSplit.Checked) {
         $pyArgs += @('--split', "$($cboCols.SelectedIndex + 2)")
@@ -698,6 +718,7 @@ $btnAgain.Add_Click({
     $txtPdf.ForeColor = $gray
     $txtTitle.Text = ''
     $txtSlug.Text = ''
+    $chkBack.Checked = $false
     $bar.Visible = $false
     $bar.Value = 0
     $btnGo.Visible = $true
