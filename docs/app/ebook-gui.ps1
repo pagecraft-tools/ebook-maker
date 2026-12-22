@@ -162,7 +162,7 @@ function New-Slug([string]$pdfPath) {
 
 $form                 = New-Object System.Windows.Forms.Form
 $form.Text            = 'PDF → 웹 이북 만들기'
-$form.ClientSize      = New-Object System.Drawing.Size(660, 862)
+$form.ClientSize      = New-Object System.Drawing.Size(660, 922)
 $form.StartPosition   = 'CenterScreen'
 $form.FormBorderStyle = 'FixedSingle'
 $form.MaximizeBox     = $false
@@ -203,7 +203,7 @@ $null = New-Label 'PDF 파일을 고르고 아래 큰 버튼을 누르면 됩니
 # 저장되어 다음에 켤 때도 그대로 유지된다.
 $btnOut = New-Object System.Windows.Forms.Button
 $btnOut.Text = '결과 폴더 지정하기'
-$btnOut.Location = New-Object System.Drawing.Point(32, 676)
+$btnOut.Location = New-Object System.Drawing.Point(32, 736)
 $btnOut.Size = New-Object System.Drawing.Size(596, 40)
 $form.Controls.Add($btnOut)
 
@@ -387,10 +387,19 @@ $chkSplit.Add_CheckedChanged({
     $cboCols.Enabled  = $chkSplit.Checked
     $txtOrder.Enabled = $chkSplit.Checked
 })
+
+# ⑦ 올릴 주소 — 카카오톡 등의 공유 미리보기는 그림 주소가 https://로 시작해야 뜬다.
+$null = New-Label '⑦ 올릴 주소 (선택)' 32 684 200 26 $fontStep $null
+$txtUrl = New-Object System.Windows.Forms.TextBox
+$txtUrl.Location = New-Object System.Drawing.Point(240, 682)
+$txtUrl.Size = New-Object System.Drawing.Size(388, 30)
+$form.Controls.Add($txtUrl)
+$null = New-Label '적어 두면 링크를 공유할 때 표지 그림이 뜹니다.  예) https://도메인/ebook/vol1/' 52 712 576 20 $fontHint $gray
+
 # 실행 버튼
 $btnGo = New-Object System.Windows.Forms.Button
 $btnGo.Text = '이북 만들기'
-$btnGo.Location = New-Object System.Drawing.Point(32, 728)
+$btnGo.Location = New-Object System.Drawing.Point(32, 788)
 $btnGo.Size = New-Object System.Drawing.Size(596, 56)
 $btnGo.Font = $fontBig
 $btnGo.BackColor = $accent
@@ -400,31 +409,31 @@ $btnGo.FlatAppearance.BorderSize = 0
 $form.Controls.Add($btnGo)
 
 $bar = New-Object System.Windows.Forms.ProgressBar
-$bar.Location = New-Object System.Drawing.Point(32, 728)
+$bar.Location = New-Object System.Drawing.Point(32, 788)
 $bar.Size = New-Object System.Drawing.Size(596, 22)
 $bar.Visible = $false
 $form.Controls.Add($bar)
 
-$lblStatus = New-Label '' 32 756 596 46 $null $gray
+$lblStatus = New-Label '' 32 816 596 46 $null $gray
 
 # 완료 뒤 버튼들
 $btnOpen = New-Object System.Windows.Forms.Button
 $btnOpen.Text = '결과 폴더 열기'
-$btnOpen.Location = New-Object System.Drawing.Point(32, 800)
+$btnOpen.Location = New-Object System.Drawing.Point(32, 860)
 $btnOpen.Size = New-Object System.Drawing.Size(190, 36)
 $btnOpen.Visible = $false
 $form.Controls.Add($btnOpen)
 
 $btnView = New-Object System.Windows.Forms.Button
 $btnView.Text = '미리 보기'
-$btnView.Location = New-Object System.Drawing.Point(235, 800)
+$btnView.Location = New-Object System.Drawing.Point(235, 860)
 $btnView.Size = New-Object System.Drawing.Size(190, 36)
 $btnView.Visible = $false
 $form.Controls.Add($btnView)
 
 $btnAgain = New-Object System.Windows.Forms.Button
 $btnAgain.Text = '다른 PDF 변환'
-$btnAgain.Location = New-Object System.Drawing.Point(438, 800)
+$btnAgain.Location = New-Object System.Drawing.Point(438, 860)
 $btnAgain.Size = New-Object System.Drawing.Size(190, 36)
 $btnAgain.Visible = $false
 $form.Controls.Add($btnAgain)
@@ -436,7 +445,7 @@ $form.Controls.Add($btnAgain)
   최신인지 알 길이 없다. 그래서 번호만 적지 않고 사이트의 번호와 견줘 보여 준다.
   업데이트 자체는 launcher.ps1이 한다. 여기서는 확인만 한다.
 #>
-$lblVer = New-Label '' 32 840 596 20 $fontHint $gray
+$lblVer = New-Label '' 32 900 596 20 $fontHint $gray
 $lblVer.TextAlign = 'MiddleRight'
 
 function Read-AppJson([string]$name) {
@@ -534,6 +543,7 @@ function Set-Busy([bool]$busy) {
     $txtOrder.Enabled = (-not $busy) -and $chkSplit.Checked
     $txtTitle.Enabled = -not $busy
     $txtSlug.Enabled  = -not $busy
+    $txtUrl.Enabled   = -not $busy
     $cboFmt.Enabled   = -not $busy
     $cboMode.Enabled  = -not $busy
     $btnGo.Visible    = -not $busy
@@ -615,6 +625,16 @@ $btnGo.Add_Click({
     if (-not $slug) { $slug = New-Slug $script:pdfPath }
     if ($slug -ne $txtSlug.Text.Trim()) { $txtSlug.Text = $slug }
 
+    $url = $txtUrl.Text.Trim()
+    if ($url -and $url -notmatch '^[a-zA-Z][a-zA-Z0-9+.-]*://') { $url = "https://$url" }
+    if ($url -and $url -notmatch '^https?://[^\s"/]+\.[^\s"]+$') {
+        [System.Windows.Forms.MessageBox]::Show(
+            "올릴 주소를 확인해 주세요.`r`n예) https://도메인/ebook/vol1/`r`n`r`n아직 모르면 비워 두어도 됩니다.",
+            '이북 만들기', 'OK', 'Information') | Out-Null
+        return
+    }
+    $txtUrl.Text = $url
+
     $script:outDir = Join-Path $outRoot $slug
     if ((Test-Path -LiteralPath $script:outDir) -and
         (Get-ChildItem -LiteralPath $script:outDir -Force -ErrorAction SilentlyContinue)) {
@@ -675,6 +695,7 @@ $btnGo.Add_Click({
                 '--title', "`"$title`"", '--format', $fmt, '--clean', '--zip',
                 '--mode', @('high', 'medium', 'light')[$cboMode.SelectedIndex])
     if ($chkBack.Checked) { $pyArgs += '--back-first' }
+    if ($url) { $pyArgs += @('--deploy-url', "`"$url`"") }
     # 한 장에 여러 쪽이 들어 있는 PDF는 칸별로 갈라 쪽 단위로 만든다
     if ($chkSplit.Checked) {
         $pyArgs += @('--split', "$($cboCols.SelectedIndex + 2)")
@@ -718,6 +739,7 @@ $btnAgain.Add_Click({
     $txtPdf.ForeColor = $gray
     $txtTitle.Text = ''
     $txtSlug.Text = ''
+    $txtUrl.Text = ''
     $chkBack.Checked = $false
     $bar.Visible = $false
     $bar.Value = 0
@@ -760,5 +782,12 @@ $show.Add_Tick({
     $form.ActiveControl = $btnPick
 })
 $show.Start()
+
+# 화면이 낮은 노트북에서는 창이 잘리지 않도록 높이를 맞추고 스크롤을 켠다
+$wa = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+if ($form.Height -gt $wa.Height) {
+    $form.AutoScroll = $true
+    $form.Size = New-Object System.Drawing.Size(($form.Width + 20), $wa.Height)
+}
 
 [void]$form.ShowDialog()

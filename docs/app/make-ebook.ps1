@@ -5,6 +5,7 @@
 param(
     [string]$Pdf,
     [string]$Title,
+    [string]$Url,          # 이북이 올라갈 주소 (공유 미리보기용, 선택)
     [string]$Slug,
     [switch]$NoPrompt,         # 자동 실행용 (미리보기 묻지 않음)
     [int]$Split,               # 한 장에 여러 쪽이 든 PDF(리플렛)를 세로로 N등분 (2 이상)
@@ -180,6 +181,11 @@ if (-not $Slug) { $Slug = 'ebook' }
 $Slug = ($Slug -replace '[^A-Za-z0-9._-]', '-').Trim('-')
 if (-not $Slug) { $Slug = 'ebook' }
 
+# 공유 미리보기 그림은 전체 주소를 알아야 뜬다. 모르면 비워 두어도 된다.
+if (-not $Url -and -not $NoPrompt) {
+    $Url = (Read-Host '  올릴 주소 (선택, 예: https://도메인/ebook/vol1/)').Trim()
+}
+
 $out = Join-Path (Get-OutRoot $root) $Slug
 
 Say ''
@@ -191,6 +197,7 @@ Say ''
 
 $pyArgs = @($Pdf, '-o', $out, '--title', $Title, '--format', $Format, '--clean', '--zip')
 if ($Split -ge 2) { $pyArgs += @('--split', "$Split") }
+if ($Url) { $pyArgs += @('--deploy-url', $Url) }
 if ($SplitOrder) { $pyArgs += @('--split-order', $SplitOrder) }
 
 & $py (Join-Path $root 'pdf2ebook.py') @pyArgs
