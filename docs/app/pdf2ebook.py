@@ -413,6 +413,16 @@ def detect_toc_page(doc, plan, search_index: list[dict], n_pages: int,
                 if t:
                     lines.append((fitz.Rect(l["bbox"]), t))
 
+        # 차례가 2단 이상이면 같은 높이에 옆 단의 제목이 함께 걸린다. 숫자가 세로로
+        # 늘어선 자리(단)를 먼저 찾아 두고, 제목은 자기 단 안에서만 고른다.
+        cols_x: list[list[float]] = []
+        for x in sorted(r.x0 for r, t in lines if _TOC_NUM.match(t)):
+            if cols_x and x - cols_x[-1][-1] <= pw * 0.03:
+                cols_x[-1].append(x)
+            else:
+                cols_x.append([x])
+        cols_x = [c for c in cols_x if len(c) >= 2]      # 홀로 있는 숫자는 단이 아니다
+
         entries = []   # (num, title, group, rowRect)
         used = set()
         for k, (r, t) in enumerate(lines):
@@ -422,8 +432,14 @@ def detect_toc_page(doc, plan, search_index: list[dict], n_pages: int,
                 row = [(j, rr, tt) for j, (rr, tt) in enumerate(lines)
                        if j != k and abs((rr.y0 + rr.y1) / 2 - cy) < h * 0.5
                        and not _TOC_NUM.match(tt)]
-                right = sorted([x for x in row if x[1].x0 >= r.x1 - 1], key=lambda x: x[1].x0)
+                lo = max((c[0] for c in cols_x if c[-1] < r.x0 - 1), default=float("-inf"))
+                hi = min((c[0] for c in cols_x if c[0] > r.x1), default=float("inf"))
+                right = sorted([x for x in row if r.x1 - 1 <= x[1].x0 < hi - 1],
+                               key=lambda x: x[1].x0)
                 left = sorted([x for x in row if x[1].x1 <= r.x0 + 1], key=lambda x: x[1].x0)
+                if right:       # 왼쪽 글자는 묶음 이름. 옆 단의 글자는 뺀다
+                    left = left if lo == float("-inf") else []
+                    row = left + right
                 if right:
                     title = " ".join(x[2] for x in right)
                     group = " ".join(x[2] for x in left) or None
@@ -435,17 +451,27 @@ def detect_toc_page(doc, plan, search_index: list[dict], n_pages: int,
                 for x in row:
                     box |= x[1]
                     used.add(x[0])
-                entries.append((int(m.group(1)), title, group, box))
+                entries.append((int(m.group(1)), title, group, box, r.x0))
                 continue
             m = _TOC_TRAIL.match(t)
             if m and k not in used:
-                entries.append((int(m.group(2)), m.group(1).strip(), None, fitz.Rect(r)))
+                entries.append((int(m.group(2)), m.group(1).strip(), None, fitz.Rect(r), r.x0))
 
         if len(entries) < 3:
             continue
+
+        def rise(es):
+            return sum(1 for a, b in zip(es, es[1:]) if b[0] >= a[0])
+
+        # 가로로 읽는 순서와 단별로 읽는 순서 중 쪽번호가 더 잘 이어지는 쪽을 쓴다
         entries.sort(key=lambda e: (e[3].y0, e[3].x0))
+        if len(cols_x) > 1:
+            by_col = sorted(entries, key=lambda e: (
+                sum(1 for c in cols_x if c[0] <= e[4] + 1), e[3].y0))
+            if rise(by_col) > rise(entries):
+                entries = by_col
         nums = [e[0] for e in entries]
-        rising = sum(1 for a, b in zip(nums, nums[1:]) if b >= a)
+        rising = rise(entries)
         if rising < (len(nums) - 1) * 0.8 or max(nums) > n_pages + 10:
             continue
         has_word = bool(_TOC_WORD.search(search_index[i]["text"][:400]))
@@ -472,7 +498,7 @@ def detect_toc_page(doc, plan, search_index: list[dict], n_pages: int,
         off = 0
 
     toc, clicks, last_group = [], [], None
-    for num, title, group, box in entries:
+    for num, title, group, box, _x in entries:
         p = num + off
         if not (1 <= p <= n_pages):
             continue
@@ -716,8 +742,26 @@ def write_data_js(out_dir: Path) -> str:
     return h
 
 
+def clean_site_url(url: str | None) -> str:
+    """이북이 올라갈 주소를 'https://…/vol1/' 꼴로 다듬는다. 쓸 수 없는 값이면 ""."""
+    from urllib.parse import quote, urlsplit
+    url = (url or "").strip()
+    if not url:
+        return ""
+    if "://" not in url:
+        url = "https://" + url
+    try:
+        u = urlsplit(url)
+    except ValueError:
+        return ""
+    if u.scheme.lower() not in ("http", "https") or "." not in u.netloc or " " in u.netloc:
+        return ""
+    path = re.sub(r"/index\.html?$", "/", u.path, flags=re.I)
+    return f"{u.scheme.lower()}://{u.netloc}{quote(path, safe='/%:@!$&()*+,;=~-._')}".rstrip("/") + "/"
+
+
 def copy_viewer(out_dir: Path, title: str | None = None,
-                fmt: str | None = None) -> str:
+                fmt: str | None = None, site_url: str | None = None) -> str:
     """뷰어 파일을 출력 폴더로 복사하고, 캐시 무효화용 버전 스탬프를 찍는다.
 
     viewer.js/css가 바뀌면 index.html이 참조하는 주소(`viewer.js?v=…`)도 함께
@@ -730,6 +774,9 @@ def copy_viewer(out_dir: Path, title: str | None = None,
     이미지 확장자도 마찬가지다. 쪽 이미지는 뷰어가 manifest의 format을 보고
     불러오지만, og:image와 파비콘은 브라우저·SNS가 html만 읽고 바로 가져가므로
     실제 확장자로 바꿔 두지 않으면 공유 미리보기와 탭 아이콘이 깨진다.
+
+    og:image는 https://로 시작하는 전체 주소여야 카카오톡 등에서 확실히 뜬다.
+    올릴 주소를 알 때만 채울 수 있고, 모르면 상대경로로 남는다.
     """
     import hashlib
     from html import escape
@@ -742,7 +789,7 @@ def copy_viewer(out_dir: Path, title: str | None = None,
     out_dir.mkdir(parents=True, exist_ok=True)
 
     # 제목·형식을 따로 받지 못했으면 이미 만들어 둔 manifest에서 가져온다
-    if title is None or fmt is None:
+    if title is None or fmt is None or site_url is None:
         mf = out_dir / "manifest.json"
         if mf.exists():
             try:
@@ -753,6 +800,8 @@ def copy_viewer(out_dir: Path, title: str | None = None,
                 title = data.get("title")
             if fmt is None:
                 fmt = data.get("format")
+            if site_url is None:
+                site_url = data.get("siteUrl")
     fmt = fmt or "webp"
 
     # manifest.json·search.json을 <script>로 읽히는 .js로도 써 둔다.
@@ -778,6 +827,12 @@ def copy_viewer(out_dir: Path, title: str | None = None,
         html = (html.replace("<title>이북</title>", f"<title>{safe}</title>")
                     .replace('<meta property="og:title" content="이북">',
                              f'<meta property="og:title" content="{safe}">'))
+    site_url = clean_site_url(site_url)
+    if site_url:
+        safe_url = escape(site_url, quote=True)
+        html = html.replace('<meta property="og:image" content="./',
+                            f'<meta property="og:url" content="{safe_url}">\n'
+                            f'<meta property="og:image" content="{safe_url}')
     (out_dir / "index.html").write_text(html, encoding="utf-8")
 
     for f in VIEWER_FILES:
@@ -796,6 +851,15 @@ def build(args: argparse.Namespace) -> int:
         # --title을 같이 주면 제목만 바꾼다. 제목은 manifest.json에 들어 있어서
         # 예전에는 오타 하나 고치려고 전체를 다시 렌더링해야 했다.
         changed_title = None
+        if args.deploy_url:
+            mf = out_dir / "manifest.json"
+            if not mf.exists():
+                sys.exit(f"manifest.json이 없습니다: {mf}")
+            data = json.loads(mf.read_text(encoding="utf-8"))
+            data["siteUrl"] = args.deploy_url
+            mf.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")),
+                          encoding="utf-8")
+            print(f"  올릴 주소: {args.deploy_url}")
         if args.title:
             mf = out_dir / "manifest.json"
             if not mf.exists():
@@ -964,14 +1028,25 @@ def build(args: argparse.Namespace) -> int:
                 t["page"] = src_to_out.get(t["page"] - 1, 1)
             toc.sort(key=lambda t: t["page"])
         print(f" 단어 {n_words:,}개 / 링크 {n_links}개 / 목차 {len(toc)}항목")
-        if not toc:
-            # 북마크가 없으면 PDF 안의 목차 페이지를 읽어 목차를 만든다
-            toc, toc_out, clicks = detect_toc_page(doc, plan, search_index, n_pages)
-            if toc:
+        # 북마크가 없거나 부실하면 PDF 안의 목차 페이지를 읽어 목차를 만든다.
+        # 합본 PDF는 '○○ 44-49낱장'처럼 확장자 없는 작업용 이름이 한두 개 걸러지지
+        # 않고 남는데, 그것을 진짜 목차로 믿으면 이 단계를 통째로 건너뛰게 된다.
+        if not args.keep_file_bookmarks and (dropped or len(toc) < 3):
+            found, toc_out, clicks = detect_toc_page(doc, plan, search_index, n_pages)
+            if len(found) > len(toc):
+                if toc:
+                    print(f"  북마크 {len(toc)}개는 목차로 보기 어려워 쓰지 않았습니다: "
+                          + ", ".join(t["title"] for t in toc[:5]))
+                toc = found
                 print(f"  목차 페이지({toc_out + 1}쪽)에서 목차 {len(toc)}항목을 읽었습니다")
                 # 이미 링크가 걸린 목차 페이지는 그대로 둔다
                 if not any("page" in l for l in links[toc_out]):
                     links[toc_out].extend(clicks)
+
+            elif dropped and 0 < len(toc) < 3:
+                print("  ⚠ 합본 PDF에 남은 작업용 북마크로 보여 목차에서 뺐습니다: "
+                      + ", ".join(t["title"] for t in toc))
+                toc = []
 
     if dropped:
         print(f"  ⚠ 파일명으로 된 북마크 {dropped}개를 목차에서 제외했습니다 "
@@ -996,6 +1071,7 @@ def build(args: argparse.Namespace) -> int:
         "rtl": args.rtl,
         "toc": toc,
         "links": links,
+        "siteUrl": args.deploy_url or "",
         "pages": [{"w": r["files"]["base"]["w"], "h": r["files"]["base"]["h"]}
                   for r in results],
     }
@@ -1005,7 +1081,9 @@ def build(args: argparse.Namespace) -> int:
         json.dumps(search_index, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
     # --- 뷰어 복사 ---
-    copy_viewer(out_dir, title, args.format)
+    copy_viewer(out_dir, title, args.format, args.deploy_url or "")
+    if not args.deploy_url:
+        print("  ⚠ 올릴 주소를 적지 않아, 링크를 공유할 때 표지 그림이 안 뜰 수 있습니다.")
 
     # --- 결과 요약 ---
     print()
@@ -1112,7 +1190,8 @@ def main() -> int:
                    help="배포요청서에 채워 넣을 서버 업로드 경로 "
                         "(예: /public_html/ebook/vol1/)")
     g.add_argument("--deploy-url",
-                   help="배포요청서에 채워 넣을 최종 접속 주소 "
+                   help="이북이 올라갈 최종 접속 주소. 공유 미리보기 그림 주소와 "
+                        "배포요청서에 들어간다 "
                         "(예: https://도메인/ebook/vol1/)")
     g.add_argument("-j", "--jobs", type=int, default=0,
                    help="병렬 프로세스 수 (0=자동)")
@@ -1126,6 +1205,11 @@ def main() -> int:
         ap.error(f"--split 은 2 이상이어야 합니다 (받은 값: {args.split})")
     if args.split_order and not args.split:
         ap.error("--split-order 는 --split 과 함께 써야 합니다")
+    if args.deploy_url:
+        fixed = clean_site_url(args.deploy_url)
+        if not fixed:
+            ap.error(f"--deploy-url 이 올바른 주소가 아닙니다: {args.deploy_url}")
+        args.deploy_url = fixed
     if not args.pdf and not args.viewer_only:
         ap.error("입력 PDF 경로가 필요합니다 "
                  "(뷰어 갱신은 --viewer-only, 제목만 바꾸려면 --viewer-only --title \"새 제목\")")

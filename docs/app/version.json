@@ -1,12 +1,12 @@
 {
-    "version":  "2026.12.15-4",
-    "note":  "첫 장이 뒤표지인 PDF를 위한 «맨 뒤로 보내기» 체크칸 추가",
+    "version":  "2026.12.22-1",
+    "note":  "목차 자동 생성 보완(합본 PDF·2단 차례), 공유 미리보기용 «올릴 주소» 칸 추가",
     "files":  [
                   {
                       "path":  "ebook-gui.ps1",
                       "url":  "ebook-gui.ps1",
-                      "sha256":  "f4db4e36f6e7257e7d7030ab32db3d838960e36d919acaafb8ec6a851280d24f",
-                      "bytes":  33739
+                      "sha256":  "820ffb070d84bfe54e38b4b61d4a6873182ef806d609db011ea31e133152d38a",
+                      "bytes":  35202
                   },
                   {
                       "path":  "icon.ico",
@@ -35,14 +35,14 @@
                   {
                       "path":  "make-ebook.ps1",
                       "url":  "make-ebook.ps1",
-                      "sha256":  "4d4efb973aa8824d2195d337042125595956602806b949954bb79cb933f58567",
-                      "bytes":  9834
+                      "sha256":  "40fb081d6fa370fe986a50c162ee57404bcbec2ceb69d33efe45d9b84f6b3b8a",
+                      "bytes":  10207
                   },
                   {
                       "path":  "pdf2ebook.py",
                       "url":  "pdf2ebook.py",
-                      "sha256":  "68eef849822e42147f6925f6433abcda28701bb7b5c02e373c00a919bb35113d",
-                      "bytes":  53181
+                      "sha256":  "ed0c3396ac05d8051ef4435e21e6223837aa7269ea01b024ae161897f35b2b84",
+                      "bytes":  57669
                   },
                   {
                       "path":  "제목바꾸기.bat",
