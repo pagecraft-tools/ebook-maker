@@ -42,20 +42,95 @@ let rasterScale = 1;
 
 const imgCache = new Map();
 
-const pageURL = (tier, p) => `./pages/${tier}/${p}.${M.format}`;
+// 잠긴 이북은 비밀번호를 바꿔 다시 올려도 그림 주소가 같다. 브라우저에 1년 저장된
+// 옛 암호문을 새 열쇠로 풀려다 실패하지 않도록, 만들 때마다 바뀌는 값을 붙인다.
+const pageURL = (tier, p) =>
+  `./pages/${tier}/${p}.` + (lockKey ? "js?v=" + lockRev : M.format);
+
+/* 잠긴 이북 — 그림이 암호문이라 주소를 <img>에 바로 넣을 수 없다. 받아서 푼 뒤
+   메모리 주소(blob:)로 보여 준다. 파일을 더블클릭해 열었을 때(file://)는 fetch가
+   막히므로 암호문을 .js에 담아 <script>로 읽는다(lockbook.py seal_file). 잠기지 않은 이북은 예전과 똑같이 동작한다. */
+let lockKey = null, lockRev = "";
+const blobs = new Map();         // "tier/쪽" → blob 주소 (오래된 것이 앞)
+const BLOB_MAX = 60;             // 썸네일을 뺀 보관 한도. 넘으면 오래된 쪽부터 놓아준다
+
+async function unseal(name, buf) {
+  const b = new Uint8Array(buf);
+  return crypto.subtle.decrypt(
+    { name: "AES-GCM", iv: b.subarray(0, 12), additionalData: new TextEncoder().encode(name) },
+    lockKey, b.subarray(12));
+}
+
+const fromB64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+const unsealJSON = async (name, s) =>
+  JSON.parse(new TextDecoder().decode(await unseal(name, fromB64(s))));
+
+const sealed = new Map();        // 방금 읽은 암호문. 풀면 바로 버린다
+window.EBOOK_PAGE = (key, text) => sealed.set(key, text);
+
+const loadSealed = (key, url) => new Promise((ok, fail) => {
+  const s = document.createElement("script");
+  s.src = url;
+  s.onload = () => {
+    const text = sealed.get(key);
+    sealed.delete(key);
+    s.remove();
+    text ? ok(fromB64(text)) : fail(new Error(key));
+  };
+  s.onerror = () => { s.remove(); fail(new Error(key)); };
+  document.head.appendChild(s);
+});
+
+async function openPage(tier, p) {
+  const key = tier + "/" + p;
+  const data = await loadSealed(key, pageURL(tier, p));
+  const type = "image/" + (M.format === "jpg" ? "jpeg" : M.format);
+  const url = URL.createObjectURL(new Blob([await unseal(key, data)], { type }));
+  blobs.set(key, url);
+  const big = [...blobs.keys()].filter((k) => !k.startsWith("thumb/"));
+  for (const k of big.slice(0, Math.max(0, big.length - BLOB_MAX))) {
+    URL.revokeObjectURL(blobs.get(k));
+    blobs.delete(k);
+    imgCache.delete(k);
+  }
+  return url;
+}
+
+/** <img>에 쪽 그림을 넣는다. 잠긴 이북이고 아직 안 풀렸으면 풀리는 대로 넣는다. */
+function showImg(img, tier, p) {
+  if (!lockKey) {
+    const url = pageURL(tier, p);
+    if (img.getAttribute("src") !== url) img.src = url;
+    return;
+  }
+  const key = tier + "/" + p;
+  img.dataset.key = key;
+  const url = blobs.get(key);
+  if (url) {
+    blobs.delete(key); blobs.set(key, url);      // 방금 쓴 것은 맨 뒤로
+    if (img.getAttribute("src") !== url) img.src = url;
+    return;
+  }
+  img.removeAttribute("src");
+  preload(tier, p).then(() => {
+    if (img.dataset.key === key && blobs.has(key)) img.src = blobs.get(key);
+  });
+}
 
 function preload(tier, p) {
   if (!p) return Promise.resolve(null);
   const key = tier + "/" + p;
   let entry = imgCache.get(key);
   if (!entry) {
-    entry = new Promise((res) => {
+    const load = (url) => new Promise((res) => {
       const im = new Image();
       im.decoding = "async";
       im.onload = () => res(im);
       im.onerror = () => res(null);
-      im.src = pageURL(tier, p);
+      im.src = url;
     });
+    entry = !lockKey ? load(pageURL(tier, p))
+      : openPage(tier, p).then(load).catch(() => { imgCache.delete(key); return null; });
     imgCache.set(key, entry);
   }
   return entry;
@@ -176,13 +251,13 @@ function setSlot(slot, p, tier) {
   if (!p) {
     slot.classList.add("empty");
     img.removeAttribute("src");
+    delete img.dataset.key;
     slot.dataset.page = "";
     return;
   }
   slot.classList.remove("empty");
   slot.dataset.page = String(p);
-  const url = pageURL(tier, p);
-  if (img.getAttribute("src") !== url) img.src = url;
+  showImg(img, tier, p);
 
   for (const l of (M.links[p - 1] || [])) {
     const a = document.createElement("a");
@@ -216,7 +291,7 @@ function makeFlipper(dir, frontPage, backPage) {
     const face = document.createElement("div");
     face.className = "face " + cls + (p ? "" : " empty");
     const im = document.createElement("img");
-    if (p) im.src = pageURL("base", p);
+    if (p) showImg(im, "base", p);
     face.appendChild(im);
     fl.appendChild(face);
   }
@@ -402,7 +477,11 @@ function clampPan() {
 
 const TIER_ORDER = ["thumb", "base", "zoom", "deep"];
 const tierRank = (t) => TIER_ORDER.indexOf(t);
-const shownTierOf = (img) => (img.getAttribute("src") || "").match(/pages\/(\w+)\//)?.[1];
+const shownTierOf = (img) => {
+  const src = img.getAttribute("src") || "";
+  return src.startsWith("blob:") ? img.dataset.key.split("/")[0]
+                                 : src.match(/pages\/(\w+)\//)?.[1];
+};
 
 /** 이 기기에서 감당할 수 있는 최고 단계.
  *
@@ -469,7 +548,7 @@ function swapTier() {
         if (!ok || parseInt(slot.dataset.page, 10) !== p) return;
         // 먼저 요청한 낮은 단계가 늦게 도착해 더 선명한 걸 밀어내면 안 된다
         if (tierRank(shownTierOf(img)) >= tierRank(step)) return;
-        img.src = pageURL(step, p);
+        showImg(img, step, p);
       });
     }
   }
@@ -625,7 +704,7 @@ async function printSpread() {
   area.innerHTML = "";
   for (const p of pages) {
     const im = document.createElement("img");
-    im.src = pageURL(tier, p);
+    showImg(im, tier, p);
     im.alt = p + "쪽";
     area.appendChild(im);
   }
@@ -633,6 +712,7 @@ async function printSpread() {
   // 다 받기 전에 인쇄 대화상자를 띄우면 빈 종이가 나온다.
   // (requestAnimationFrame은 탭이 뒤에 있을 때 아예 돌지 않아 여기서는 못 쓴다)
   await Promise.all(pages.map((p) => preload(tier, p)));
+  if (lockKey) await Promise.all($$("img", area).map((im) => im.decode().catch(() => {})));
   await new Promise((r) => setTimeout(r, 60));
   print();
 }
@@ -705,11 +785,20 @@ function buildThumbs() {
   thumbsBuilt = true;
   const grid = $("#thumb-grid");
   const frag = document.createDocumentFragment();
+  // 잠긴 이북은 loading="lazy"를 쓸 수 없어, 화면에 가까워진 것만 직접 푼다
+  const near = lockKey && new IntersectionObserver((es) => {
+    for (const e of es) if (e.isIntersecting) {
+      near.unobserve(e.target);
+      showImg(e.target, "thumb", +e.target.parentNode.dataset.page);
+    }
+  }, { rootMargin: "300px" });
   for (let p = 1; p <= M.pageCount; p++) {
     const b = document.createElement("button");
     b.className = "thumb";
     b.dataset.page = String(p);
-    b.innerHTML = `<img loading="lazy" alt="${p}쪽" src="${pageURL("thumb", p)}"><span>${p}</span>`;
+    b.innerHTML = near ? `<img alt="${p}쪽"><span>${p}</span>`
+      : `<img loading="lazy" alt="${p}쪽" src="${pageURL("thumb", p)}"><span>${p}</span>`;
+    if (near) near.observe(b.firstChild);
     b.onclick = () => { goToPage(p); if (innerWidth < 820) closePanels(); };
     frag.appendChild(b);
   }
@@ -748,13 +837,14 @@ function loadSearch() {
   const viaScript = new Promise((ok, fail) => {
     if (window.EBOOK_SEARCH) return ok(window.EBOOK_SEARCH);
     const s = document.createElement("script");
-    s.src = "./search.js";
+    s.src = "./search.js" + (lockKey ? "?v=" + lockRev : "");
     s.onload = () => window.EBOOK_SEARCH ? ok(window.EBOOK_SEARCH) : fail();
     s.onerror = fail;
     document.head.appendChild(s);
   });
   searchLoading = viaScript
     .catch(() => fetch("./search.json").then((r) => r.json()))
+    .then((d) => lockKey ? unsealJSON("search", d.data) : d)
     .then((d) => { searchData = d; if ($("#search-input").value) runSearch(); })
     .catch(() => { $("#search-results").innerHTML =
       `<p class="hint">검색 데이터를 불러오지 못했습니다.</p>`; });
@@ -1034,6 +1124,61 @@ function bindEvents() {
 
 /* -------------------------------------------------------------------- 시작 */
 
+/** 비밀번호 창을 띄우고, 맞게 입력하면 풀린 manifest를 돌려준다.
+ *
+ *  비밀번호가 맞는지 따로 견줄 값은 어디에도 두지 않는다. 틀린 열쇠로는 풀기 자체가
+ *  실패하므로 그것으로 판정한다. 새로고침하면 다시 묻는다(이 PC에 남기지 않는다).
+ */
+function askPassword(pub) {
+  const box = document.createElement("form");
+  box.id = "lock";
+  box.innerHTML =
+    `<h2></h2><p>비밀번호를 입력하면 열립니다.</p>
+     <input type="password" aria-label="비밀번호" autocomplete="off" required>
+     <button>열기</button><p class="msg" role="alert"></p>`;
+  box.querySelector("h2").textContent = pub.title;
+  const input = $("input", box), btn = $("button", box), msg = $(".msg", box);
+  $("#loader").hidden = true;
+  document.body.appendChild(box);
+
+  const why =
+    !(window.crypto && crypto.subtle)
+      ? "이 주소에서는 열 수 없습니다. https:// 로 시작하는 주소로 접속해 주세요."
+    : "";
+  if (why) { input.disabled = btn.disabled = true; msg.textContent = why; }
+  else input.focus();
+
+  return new Promise((done) => {
+    box.onsubmit = async (e) => {
+      e.preventDefault();
+      if (btn.disabled) return;
+      btn.disabled = true;
+      msg.textContent = "확인 중…";
+      try {
+        const L = pub.locked;
+        const salt = Uint8Array.from(L.salt.match(/../g), (h) => parseInt(h, 16));
+        // 앞뒤 공백·한글 표기 통일은 lockbook.py의 normalize와 똑같아야 한다
+        const pw = new TextEncoder().encode(input.value.normalize("NFC").trim());
+        const base = await crypto.subtle.importKey("raw", pw, "PBKDF2", false, ["deriveKey"]);
+        lockKey = await crypto.subtle.deriveKey(
+          { name: "PBKDF2", hash: "SHA-256", salt, iterations: L.iterations },
+          base, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
+        const m = await unsealJSON("manifest", L.data);
+        lockRev = L.salt.slice(0, 8);
+        m.title = pub.title;               // 제목만 바꾸면 겉의 제목만 바뀐다
+        box.remove();
+        $("#loader").hidden = false;
+        done(m);
+      } catch (err) {
+        lockKey = null;
+        btn.disabled = false;
+        msg.textContent = "비밀번호가 맞지 않습니다.";
+        input.select();
+      }
+    };
+  });
+}
+
 async function init() {
   // manifest.js(<script>로 읽힘)가 있으면 그것을 쓴다. file://로 더블클릭해 열 때와
   // .json을 막거나 모르는 서버에서도 열리게 하려는 것. 없으면 예전처럼 json을 읽는다.
@@ -1048,6 +1193,7 @@ async function init() {
   }
 
   document.title = M.title;
+  if (M.locked) M = await askPassword(M);
   $("#title").textContent = M.title;
   $("#pagetotal").textContent = M.pageCount + "쪽";
   slider.max = String(M.pageCount);

@@ -619,3 +619,38 @@ html, body {
   #printarea img:last-child { break-after: auto; page-break-after: auto; }
   @page { margin: 8mm; }
 }
+
+/* ------------------------------------------------------------ 비밀번호 잠금 */
+
+#loader[hidden] { display: none; }
+#lock {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 12px;
+  padding: 24px;
+  background: var(--bg);
+  text-align: center;
+}
+#lock h2 { margin: 0; font-size: 18px; word-break: keep-all; }
+#lock p { margin: 0; color: var(--fg-dim); word-break: keep-all; }
+#lock input, #lock button {
+  width: min(280px, 80vw);
+  height: 44px;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 16px;              /* 16px보다 작으면 아이폰이 입력할 때 화면을 확대한다 */
+}
+#lock input {
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  background: var(--bg-soft);
+  color: var(--fg);
+}
+#lock input:focus { outline: none; border-color: var(--accent); }
+#lock button { border: 0; background: #2f6fe4; color: #fff; font-weight: 600; cursor: pointer; }
+#lock button:disabled { opacity: .5; cursor: default; }
+#lock .msg { min-height: 1.5em; color: #ff9a9a; }

@@ -42,6 +42,9 @@ except ImportError:
     sys.exit("Pillow가 필요합니다:  pip install pymupdf pillow")
 
 
+import lockbook
+import toc_reader
+
 VIEWER_FILES = ("index.html", "viewer.css", "viewer.js")
 # 서버 설정 파일. 없어도 변환은 되지만, 있으면 결과 폴더에 함께 배포한다.
 # .htaccess는 아파치용, web.config는 IIS(윈도우 서버)용이다. 서로 상대 서버에서는
@@ -144,6 +147,16 @@ def render_one(args) -> dict:
     finally:
         doc.close()
     return result
+
+
+def render_locked(args) -> dict:
+    """한 장을 렌더링하고 곧바로 암호화한다 (비밀번호 잠금)."""
+    job, key = args
+    res = render_one(job)
+    for tier, info in res["files"].items():
+        info["bytes"] = lockbook.seal_file(
+            key, f"{tier}/{res['page']}", Path(job[4]) / tier / f"{res['page']}.{job[6]}")
+    return res
 
 
 # --------------------------------------------------------------------------- #
@@ -392,16 +405,17 @@ _TOC_WORD = re.compile(r"contents|목\s*차|차\s*례", re.I)
 
 
 def detect_toc_page(doc, plan, search_index: list[dict], n_pages: int,
-                    max_scan: int = 10) -> tuple[list[dict], int | None, list[dict]]:
+                    max_scan: int = 10) -> tuple[list[dict], int | None, dict[int, list[dict]]]:
     """북마크가 없는 PDF에서 앞쪽의 '목차 페이지'를 찾아 목차로 만든다.
 
     목차 페이지는 보통 [제목  쪽번호] 줄이 세로로 늘어선 모양이다. 같은 높이에 있는
     글자끼리 한 줄로 묶고, 숫자 칸 오른쪽 글자를 제목, 왼쪽 글자를 상위 묶음(단계 1)으로
     본다. 인쇄된 쪽번호와 PDF 쪽 순서가 어긋나는 경우(표지 등)는 그 쪽 본문에 해당 숫자가
     찍혀 있는지로 보정값을 찾는다.
-    돌려주는 값: (목차, 목차가 있는 출력 쪽, 그 쪽에 덧붙일 클릭 영역들)
+    목차가 여러 쪽이면 쪽번호가 이어지는 이웃 쪽까지 함께 읽는다.
+    돌려주는 값: (목차, 목차가 시작하는 출력 쪽, {출력 쪽: 덧붙일 클릭 영역들})
     """
-    best = None
+    cands = {}
     for i, (src, clip) in enumerate(plan[:max_scan]):
         page = doc[src]
         rect = plan_rect(doc, src, clip)
@@ -447,6 +461,7 @@ def detect_toc_page(doc, plan, search_index: list[dict], n_pages: int,
                     title, group = " ".join(x[2] for x in left), None
                 else:
                     continue
+                title = re.sub(r"[\s.·•…‥_\-]{2,}$", "", title)     # 제목과 숫자를 잇는 점선
                 box = fitz.Rect(r)
                 for x in row:
                     box |= x[1]
@@ -476,12 +491,17 @@ def detect_toc_page(doc, plan, search_index: list[dict], n_pages: int,
             continue
         has_word = bool(_TOC_WORD.search(search_index[i]["text"][:400]))
         score = len(entries) + (5 if has_word else 0)
-        if best is None or score > best[0]:
-            best = (score, i, entries, pw, ph, rect)
+        cands[i] = (score, entries, pw, ph, rect)
 
-    if best is None:
-        return [], None, []
-    _, toc_out, entries, pw, ph, rect = best
+    if not cands:
+        return [], None, {}
+    use = [max(cands, key=lambda i: (cands[i][0], -i))]
+    while use[-1] + 1 in cands and cands[use[-1] + 1][1][0][0] > cands[use[-1]][1][-1][0]:
+        use.append(use[-1] + 1)
+    while use[0] - 1 in cands and cands[use[0] - 1][1][-1][0] < cands[use[0]][1][0][0]:
+        use.insert(0, use[0] - 1)
+    toc_out = use[0]
+    entries = [(*e, i) for i in use for e in cands[i][1]]
 
     # 인쇄된 쪽번호 → 실제 출력 쪽 보정값
     def hits(off):
@@ -497,8 +517,9 @@ def detect_toc_page(doc, plan, search_index: list[dict], n_pages: int,
     if hits(off) == 0:
         off = 0
 
-    toc, clicks, last_group = [], [], None
-    for num, title, group, box, _x in entries:
+    toc, clicks, last_group = [], {}, None
+    for num, title, group, box, _x, at in entries:
+        _, _, pw, ph, rect = cands[at]
         p = num + off
         if not (1 <= p <= n_pages):
             continue
@@ -506,7 +527,7 @@ def detect_toc_page(doc, plan, search_index: list[dict], n_pages: int,
             toc.append({"level": 1, "title": group, "page": p})
             last_group = group
         toc.append({"level": 2 if last_group else 1, "title": title, "page": p})
-        clicks.append({"box": [_n01((box.x0 - rect.x0) / pw), _n01((box.y0 - rect.y0) / ph),
+        clicks.setdefault(at, []).append({"box": [_n01((box.x0 - rect.x0) / pw), _n01((box.y0 - rect.y0) / ph),
                                _n01((box.x1 - rect.x0) / pw), _n01((box.y1 - rect.y0) / ph)],
                        "page": p})
     return toc, toc_out, clicks
@@ -530,9 +551,22 @@ FORMAT_NOTE = {
 }
 
 
+LOCK_NOTE = """
+---
+
+## 비밀번호 잠금 이북입니다
+
+- 접속하면 비밀번호 창이 먼저 뜹니다. **서버에서 따로 설정할 것은 없습니다.**
+- 주소가 반드시 **`https://`** 여야 합니다. `http://`에서는 비밀번호가 맞아도 열리지 않습니다.
+- 서버에 올리지 않고 폴더 안의 `index.html`을 더블클릭해도 비밀번호를 넣어 볼 수 있습니다.
+  (압축을 먼저 풀어야 합니다)
+- 비밀번호는 이 문서와 파일 어디에도 적혀 있지 않습니다. 담당자에게 따로 받아 주세요.
+"""
+
+
 def make_package(out_dir: Path, title: str, n_pages: int,
                  deploy_path: str = "", deploy_url: str = "",
-                 fmt: str = "jpg") -> Path:
+                 fmt: str = "jpg", locked: bool = False) -> Path:
     """배포용 ZIP을 만든다. 결과물 폴더 + 퍼블리셔용 배포요청서를 함께 담는다.
 
     zipfile은 항상 '/' 구분자를 쓰므로 맥·리눅스에서도 폴더 구조 그대로 풀린다.
@@ -554,12 +588,16 @@ def make_package(out_dir: Path, title: str, n_pages: int,
                 .replace("{PAGES}", str(n_pages))
                 .replace("{FILES}", str(len(files)))
                 .replace("{SIZE}", human(total))
-                .replace("{EXT}", fmt)
-                .replace("{FORMAT_NOTE}", FORMAT_NOTE.get(fmt, FORMAT_NOTE["jpg"]))
+                .replace("{EXT}", "js" if locked else fmt)
+                .replace("{FORMAT_NOTE}", "페이지 이미지는 암호화해 `.js` 파일에 담았습니다. 별도 MIME 설정이 필요 없습니다."
+                         if locked else FORMAT_NOTE.get(fmt, FORMAT_NOTE["jpg"]))
                 .replace("{DEPLOY_PATH}",
                          deploy_path or f"[ ⚠ 기입 필요.  예: /public_html/ebook/{slug}/ ]")
                 .replace("{DEPLOY_URL}",
                          deploy_url or f"[ ⚠ 기입 필요.  예: https://도메인/ebook/{slug}/ ]"))
+
+    if note and locked:
+        note += LOCK_NOTE
 
     zip_path = out_dir.parent / f"{slug}.zip"
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
@@ -760,6 +798,13 @@ def clean_site_url(url: str | None) -> str:
     return f"{u.scheme.lower()}://{u.netloc}{quote(path, safe='/%:@!$&()*+,;=~-._')}".rstrip("/") + "/"
 
 
+def is_locked(out_dir: Path) -> bool:
+    try:
+        return "locked" in json.loads((out_dir / "manifest.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+
+
 def copy_viewer(out_dir: Path, title: str | None = None,
                 fmt: str | None = None, site_url: str | None = None) -> str:
     """뷰어 파일을 출력 폴더로 복사하고, 캐시 무효화용 버전 스탬프를 찍는다.
@@ -816,6 +861,11 @@ def copy_viewer(out_dir: Path, title: str | None = None,
     version = digest.hexdigest()[:8]
 
     html = (viewer_src / "index.html").read_text(encoding="utf-8")
+    if is_locked(out_dir):
+        # 표지도 암호화되어 있어 공유 미리보기 그림과 탭 아이콘으로 쓸 수 없다
+        html = (html.replace('<meta property="og:image" content="./pages/base/1.webp">\n', "")
+                    .replace('<link rel="icon" href="./pages/thumb/1.webp">',
+                             '<link rel="icon" href="data:,">'))
     html = (html.replace('href="./viewer.css"', f'href="./viewer.css?v={version}"')
                 .replace('src="./viewer.js"',   f'src="./viewer.js?v={version}"')
                 .replace('src="./manifest.js"', f'src="./manifest.js?v={js_hash}"'))
@@ -904,6 +954,17 @@ def build(args: argparse.Namespace) -> int:
         print("  첫 장(뒤표지)을 맨 뒤로 옮겼습니다")
     n_pages = len(plan)
 
+    if args.read_toc is not None:
+        pages = []
+        for a, b in re.findall(r"(\d+)(?:\s*[-~–]\s*(\d+))?", args.read_toc):
+            pages += range(int(a), min(int(b or a), int(a) + 20) + 1)
+        try:
+            text = toc_reader.read_toc(doc, plan, plan_rect, pages or None)
+        except toc_reader.OcrError as e:
+            sys.exit(str(e))
+        Path(args.out).write_text(text, encoding="utf-8")
+        return 0
+
     # 원본 쪽 → 그 쪽이 처음 나오는 출력 쪽 (목차·쪽이동 링크를 옮길 때 쓴다)
     src_to_out: dict[int, int] = {}
     for out_no, (src, _) in enumerate(plan, 1):
@@ -989,12 +1050,19 @@ def build(args: argparse.Namespace) -> int:
     jobs = [(str(pdf_path), i + 1, src, clip, str(pages_dir), tiers,
              args.format, not args.no_sharpen)
             for i, (src, clip) in enumerate(plan)]
+    worker, key, salt = render_one, None, b""
+    if args.password:
+        import os
+        salt = os.urandom(16)
+        key = lockbook.derive_key(args.password, salt)
+        worker, jobs = render_locked, [(j, key) for j in jobs]
+        print("  비밀번호 잠금: 켜짐")
     results: list[dict | None] = [None] * n_pages
     t0 = time.time()
     done = 0
 
     with futures.ProcessPoolExecutor(max_workers=args.jobs) as pool:
-        for res in pool.map(render_one, jobs):
+        for res in pool.map(worker, jobs):
             results[res["page"] - 1] = res
             done += 1
             pct = done / n_pages
@@ -1014,7 +1082,13 @@ def build(args: argparse.Namespace) -> int:
     n_links = sum(len(p) for p in links)
 
     dropped = 0
-    if args.toc_csv:
+    toc = []
+    if args.toc_text:
+        toc = toc_reader.parse_toc_text(
+            Path(args.toc_text).read_text(encoding="utf-8-sig"), n_pages)
+    if toc:
+        print(f" 단어 {n_words:,}개 / 링크 {n_links}개 / 목차 {len(toc)}항목 (직접 입력)")
+    elif args.toc_csv:
         csv_path = Path(args.toc_csv)
         if not csv_path.exists():
             sys.exit(f"목차 CSV를 찾을 수 없습니다: {csv_path}")
@@ -1040,8 +1114,9 @@ def build(args: argparse.Namespace) -> int:
                 toc = found
                 print(f"  목차 페이지({toc_out + 1}쪽)에서 목차 {len(toc)}항목을 읽었습니다")
                 # 이미 링크가 걸린 목차 페이지는 그대로 둔다
-                if not any("page" in l for l in links[toc_out]):
-                    links[toc_out].extend(clicks)
+                for at, boxes in clicks.items():
+                    if not any("page" in l for l in links[at]):
+                        links[at].extend(boxes)
 
             elif dropped and 0 < len(toc) < 3:
                 print("  ⚠ 합본 PDF에 남은 작업용 북마크로 보여 목차에서 뺐습니다: "
@@ -1075,6 +1150,21 @@ def build(args: argparse.Namespace) -> int:
         "pages": [{"w": r["files"]["base"]["w"], "h": r["files"]["base"]["h"]}
                   for r in results],
     }
+    if key:
+        # 밖에서 읽히는 것은 제목·형식·올릴 주소뿐이다. 목차·링크·본문은 암호문 안에 있다.
+        manifest = {
+            "title": title, "format": args.format, "siteUrl": manifest["siteUrl"],
+            "locked": {"v": 1, "iterations": lockbook.ITERATIONS, "salt": salt.hex(),
+                       "data": lockbook.seal_json(key, "manifest", manifest)},
+        }
+        search_index = {"data": lockbook.seal_json(key, "search", search_index)}
+        # 예전에 잠그지 않고 만든 그림이 지워지지 않고 남았으면 그대로 새어 나간다
+        expected = {pages_dir / t / f"{i}.js"
+                    for t in tiers for i in range(1, n_pages + 1)}
+        stray = [f for f in pages_dir.rglob("*") if f.is_file() and f not in expected]
+        if stray:
+            sys.exit(f"잠기지 않은 예전 파일이 남아 있어 중단했습니다: {stray[0]}\n"
+                     f"폴더를 연 창을 닫고 다시 시도하거나, 폴더 이름을 바꿔 주세요.")
     (out_dir / "manifest.json").write_text(
         json.dumps(manifest, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     (out_dir / "search.json").write_text(
@@ -1082,7 +1172,7 @@ def build(args: argparse.Namespace) -> int:
 
     # --- 뷰어 복사 ---
     copy_viewer(out_dir, title, args.format, args.deploy_url or "")
-    if not args.deploy_url:
+    if not args.deploy_url and not key:
         print("  ⚠ 올릴 주소를 적지 않아, 링크를 공유할 때 표지 그림이 안 뜰 수 있습니다.")
 
     # --- 결과 요약 ---
@@ -1101,7 +1191,7 @@ def build(args: argparse.Namespace) -> int:
         print("  배포용 ZIP 생성 중...", end="", flush=True)
         zip_path = make_package(out_dir, title, n_pages,
                                 args.deploy_path or "", args.deploy_url or "",
-                                args.format)
+                                args.format, bool(key))
         print(f" {human(zip_path.stat().st_size)} → {zip_path.name}")
         if args.deploy_path and args.deploy_url:
             print("    이 ZIP 하나만 퍼블리셔에게 전달하면 됩니다 (배포요청서 포함).")
@@ -1180,6 +1270,12 @@ def main() -> int:
     g = ap.add_argument_group("목차")
     g.add_argument("--toc-csv",
                    help="목차를 직접 지정하는 CSV (형식: 쪽번호,제목[,단계])")
+    g.add_argument("--toc-text",
+                   help="목차를 적은 글자 파일. 한 줄에 '쪽번호 제목', "
+                        "숫자로 시작하지 않는 줄은 묶음 이름")
+    g.add_argument("--read-toc", nargs="?", const="", default=None, metavar="쪽",
+                   help="이북을 만들지 않고 목차 페이지만 읽어 --out 파일에 적는다. "
+                        "쪽(예: 4-5)을 생략하면 앞쪽에서 찾는다")
     g.add_argument("--keep-file-bookmarks", action="store_true",
                    help="파일명 형태의 자동 생성 북마크도 목차에 포함")
 
@@ -1199,8 +1295,24 @@ def main() -> int:
                    help="출력 폴더를 먼저 비우기")
     g.add_argument("--viewer-only", action="store_true",
                    help="페이지 재렌더링 없이 뷰어 파일만 갱신")
+    g.add_argument("--lock", action="store_true",
+                   help="비밀번호로 잠근다. 비밀번호는 환경변수 EBOOK_PASSWORD로 받고, "
+                        "없으면 물어본다 (명령줄에 적으면 다른 프로그램에 보이므로 받지 않는다)")
 
     args = ap.parse_args()
+    import os
+    args.password = ""
+    env_password = os.environ.pop("EBOOK_PASSWORD", "")
+    if args.lock:
+        if args.viewer_only:
+            ap.error("--lock 은 이북을 새로 만들 때만 쓸 수 있습니다")
+        if not env_password:
+            import getpass
+            env_password = getpass.getpass("이북 비밀번호: ")
+        args.password = lockbook.normalize(env_password)
+        if len(args.password) < lockbook.MIN_LENGTH:
+            ap.error(f"비밀번호는 {lockbook.MIN_LENGTH}자 이상이어야 합니다")
+        args.clean = True       # 잠그지 않은 예전 파일이 섞이면 안 된다
     if args.split is not None and args.split < 2:
         ap.error(f"--split 은 2 이상이어야 합니다 (받은 값: {args.split})")
     if args.split_order and not args.split:

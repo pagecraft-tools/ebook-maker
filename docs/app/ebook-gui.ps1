@@ -162,7 +162,7 @@ function New-Slug([string]$pdfPath) {
 
 $form                 = New-Object System.Windows.Forms.Form
 $form.Text            = 'PDF → 웹 이북 만들기'
-$form.ClientSize      = New-Object System.Drawing.Size(660, 922)
+$form.ClientSize      = New-Object System.Drawing.Size(660, 990)
 $form.StartPosition   = 'CenterScreen'
 $form.FormBorderStyle = 'FixedSingle'
 $form.MaximizeBox     = $false
@@ -203,9 +203,15 @@ $null = New-Label 'PDF 파일을 고르고 아래 큰 버튼을 누르면 됩니
 # 저장되어 다음에 켤 때도 그대로 유지된다.
 $btnOut = New-Object System.Windows.Forms.Button
 $btnOut.Text = '결과 폴더 지정하기'
-$btnOut.Location = New-Object System.Drawing.Point(32, 736)
-$btnOut.Size = New-Object System.Drawing.Size(596, 40)
+$btnOut.Location = New-Object System.Drawing.Point(336, 804)
+$btnOut.Size = New-Object System.Drawing.Size(292, 40)
 $form.Controls.Add($btnOut)
+
+$btnToc = New-Object System.Windows.Forms.Button
+$btnToc.Text = '⑨ 목차 넣기 (선택)'
+$btnToc.Location = New-Object System.Drawing.Point(32, 804)
+$btnToc.Size = New-Object System.Drawing.Size(292, 40)
+$form.Controls.Add($btnToc)
 
 $tipOut = New-Object System.Windows.Forms.ToolTip
 $tipOut.InitialDelay = 300
@@ -396,10 +402,32 @@ $txtUrl.Size = New-Object System.Drawing.Size(388, 30)
 $form.Controls.Add($txtUrl)
 $null = New-Label '적어 두면 링크를 공유할 때 표지 그림이 뜹니다.  예) https://도메인/ebook/vol1/' 52 712 576 20 $fontHint $gray
 
+# ⑧ 비밀번호 — 적으면 파일 자체를 암호화한다. 어디에도 저장하지 않는다.
+# 가리지 않고 그대로 보여 준다. 잊으면 되찾을 길이 없어 옮겨 적을 수 있어야 한다.
+$null = New-Label '⑧ 비밀번호 (선택)' 32 750 200 26 $fontStep $null
+$txtPw = New-Object System.Windows.Forms.TextBox
+$txtPw.Location = New-Object System.Drawing.Point(240, 748)
+$txtPw.Size = New-Object System.Drawing.Size(388, 30)
+$form.Controls.Add($txtPw)
+$null = New-Label '적으면 비밀번호를 넣어야 열립니다. 4자 이상.  잊으면 되찾을 수 없으니 꼭 적어 두세요.' 52 778 576 20 $fontHint $gray
+
+$tipPw = New-Object System.Windows.Forms.ToolTip
+$tipPw.InitialDelay = 300
+$tipPw.AutoPopDelay = 30000
+$tipPw.SetToolTip($txtPw, @'
+비워 두면 지금까지처럼 누구나 볼 수 있는 이북이 됩니다.
+
+· https:// 로 시작하는 주소에 올려야 열립니다.
+· 비밀번호를 바꾸려면 이북을 다시 만들어 올려야 합니다.
+· 제목은 비밀번호 창에 보이고, 공유 미리보기에 표지 그림은 안 뜹니다.
+· 비밀번호는 파일과 따로 전달하세요.
+· 짧은 비밀번호는 작정하면 풀립니다. 대외비·개인정보가 든 자료는 길게 정하세요.
+'@)
+
 # 실행 버튼
 $btnGo = New-Object System.Windows.Forms.Button
 $btnGo.Text = '이북 만들기'
-$btnGo.Location = New-Object System.Drawing.Point(32, 788)
+$btnGo.Location = New-Object System.Drawing.Point(32, 856)
 $btnGo.Size = New-Object System.Drawing.Size(596, 56)
 $btnGo.Font = $fontBig
 $btnGo.BackColor = $accent
@@ -409,31 +437,31 @@ $btnGo.FlatAppearance.BorderSize = 0
 $form.Controls.Add($btnGo)
 
 $bar = New-Object System.Windows.Forms.ProgressBar
-$bar.Location = New-Object System.Drawing.Point(32, 788)
+$bar.Location = New-Object System.Drawing.Point(32, 856)
 $bar.Size = New-Object System.Drawing.Size(596, 22)
 $bar.Visible = $false
 $form.Controls.Add($bar)
 
-$lblStatus = New-Label '' 32 816 596 46 $null $gray
+$lblStatus = New-Label '' 32 880 596 48 $null $gray
 
 # 완료 뒤 버튼들
 $btnOpen = New-Object System.Windows.Forms.Button
 $btnOpen.Text = '결과 폴더 열기'
-$btnOpen.Location = New-Object System.Drawing.Point(32, 860)
+$btnOpen.Location = New-Object System.Drawing.Point(32, 928)
 $btnOpen.Size = New-Object System.Drawing.Size(190, 36)
 $btnOpen.Visible = $false
 $form.Controls.Add($btnOpen)
 
 $btnView = New-Object System.Windows.Forms.Button
 $btnView.Text = '미리 보기'
-$btnView.Location = New-Object System.Drawing.Point(235, 860)
+$btnView.Location = New-Object System.Drawing.Point(235, 928)
 $btnView.Size = New-Object System.Drawing.Size(190, 36)
 $btnView.Visible = $false
 $form.Controls.Add($btnView)
 
 $btnAgain = New-Object System.Windows.Forms.Button
 $btnAgain.Text = '다른 PDF 변환'
-$btnAgain.Location = New-Object System.Drawing.Point(438, 860)
+$btnAgain.Location = New-Object System.Drawing.Point(438, 928)
 $btnAgain.Size = New-Object System.Drawing.Size(190, 36)
 $btnAgain.Visible = $false
 $form.Controls.Add($btnAgain)
@@ -445,7 +473,7 @@ $form.Controls.Add($btnAgain)
   최신인지 알 길이 없다. 그래서 번호만 적지 않고 사이트의 번호와 견줘 보여 준다.
   업데이트 자체는 launcher.ps1이 한다. 여기서는 확인만 한다.
 #>
-$lblVer = New-Label '' 32 900 596 20 $fontHint $gray
+$lblVer = New-Label '' 32 968 596 20 $fontHint $gray
 $lblVer.TextAlign = 'MiddleRight'
 
 function Read-AppJson([string]$name) {
@@ -507,7 +535,9 @@ function Set-Pdf([string]$path) {
             'OK', 'Warning') | Out-Null
         return
     }
-    $script:pdfPath = (Resolve-Path -LiteralPath $path).Path
+    $picked = (Resolve-Path -LiteralPath $path).Path
+    if ($picked -ne $script:pdfPath) { Set-Toc '' }     # 앞 책의 목차가 따라오면 안 된다
+    $script:pdfPath = $picked
     $txtPdf.Text = [IO.Path]::GetFileName($script:pdfPath)
     $txtPdf.ForeColor = [System.Drawing.Color]::Black
     if (-not $txtTitle.Text.Trim()) {
@@ -537,6 +567,7 @@ $form.Add_DragDrop({
 function Set-Busy([bool]$busy) {
     $btnPick.Enabled  = -not $busy
     $btnOut.Enabled   = -not $busy
+    $btnToc.Enabled   = -not $busy
     $chkBack.Enabled  = -not $busy
     $chkSplit.Enabled = -not $busy
     $cboCols.Enabled  = (-not $busy) -and $chkSplit.Checked
@@ -544,6 +575,7 @@ function Set-Busy([bool]$busy) {
     $txtTitle.Enabled = -not $busy
     $txtSlug.Enabled  = -not $busy
     $txtUrl.Enabled   = -not $busy
+    $txtPw.Enabled    = -not $busy
     $cboFmt.Enabled   = -not $busy
     $cboMode.Enabled  = -not $busy
     $btnGo.Visible    = -not $busy
@@ -598,6 +630,12 @@ $timer.Add_Tick({
                 $size = '{0:N0} MB' -f ((Get-Item -LiteralPath $zip).Length / 1MB)
             }
             Say "완성되었습니다.   $pages$size`r`n퍼블리셔에게는 결과 폴더의 ZIP 파일 하나만 보내면 됩니다."
+            if ($txtPw.Text.Trim()) {
+                Say "완성되었습니다 (비밀번호 잠금).   $pages$size`r`nZIP 파일과 비밀번호를 따로 전달하세요. 비밀번호는 꼭 적어 두세요."
+            }
+            if ($log -match '목차 정보가 없습니다') {
+                Say ((($lblStatus.Text -split "`r`n")[0]) + "`r`n※ 목차를 찾지 못했습니다. «⑨ 목차 넣기»에서 넣고 다시 만들 수 있습니다.")
+            }
             $btnOpen.Visible = $true
             $btnView.Visible = $true
             $btnAgain.Visible = $true
@@ -611,6 +649,172 @@ $timer.Add_Tick({
                 "변환에 실패했습니다.`r`n`r`n$tail", '이북 만들기', 'OK', 'Error') | Out-Null
         }
     }
+})
+
+# 파이썬과 필요한 부품이 있는지 보고, 없으면 설치한다. 못 갖추면 $false
+function Initialize-Py {
+    # --- 최초 1회 준비 ---
+    $script:py = Find-Python
+    if (-not $script:py) {
+        $ans = [System.Windows.Forms.MessageBox]::Show(
+            "이북 변환에 필요한 프로그램(Python)이 설치되어 있지 않습니다.`r`n" +
+            "지금 설치할까요?  몇 분 걸리며, 한 번만 하면 됩니다.",
+            '이북 만들기', 'YesNo', 'Question')
+        if ($ans -ne 'Yes') { Set-Busy $false; Say '설치를 취소했습니다.' $true; return $false }
+        Say '필요한 프로그램을 설치하는 중입니다…  (몇 분 걸립니다)'
+        $wg = Start-Process -FilePath 'winget' -WindowStyle Hidden -PassThru -Wait -ArgumentList @(
+            'install', '--id', 'Python.Python.3.12', '-e', '--source', 'winget',
+            '--accept-source-agreements', '--accept-package-agreements',
+            '--scope', 'user', '--disable-interactivity')
+        $script:py = Find-Python
+        if (-not $script:py) {
+            Set-Busy $false
+            Say '설치에 실패했습니다.' $true
+            [System.Windows.Forms.MessageBox]::Show(
+                "Python 설치에 실패했습니다.`r`nhttps://www.python.org/downloads/ 에서 직접 설치한 뒤 다시 시도해 주세요.",
+                '이북 만들기', 'OK', 'Error') | Out-Null
+            return $false
+        }
+    }
+
+    if (-not (Test-Libs)) {
+        Say '변환에 필요한 부품을 내려받는 중입니다…  (최초 1회, 1분쯤)'
+        $null = Invoke-Py -Arguments @('-m', 'pip', 'install', '--quiet',
+                                       '--disable-pip-version-check', 'pymupdf', 'pillow')
+        if (-not (Test-Libs)) {
+            Set-Busy $false
+            Say '준비에 실패했습니다.' $true
+            [System.Windows.Forms.MessageBox]::Show(
+                "변환에 필요한 라이브러리를 설치하지 못했습니다.`r`n인터넷 연결을 확인한 뒤 다시 시도해 주세요.",
+                '이북 만들기', 'OK', 'Error') | Out-Null
+            return $false
+        }
+    }
+    return $true
+}
+
+<#
+  목차 창.  비워 두면 PDF의 북마크나 목차 페이지 글자로 자동 생성된다.
+  글자를 윤곽선으로 바꾼 PDF는 그게 안 되므로, 그림에서 읽어 와 사람이 확인한다.
+#>
+$script:tocText = ''
+function Set-Toc([string]$text) {
+    $script:tocText = $text.Trim()
+    $n = @($script:tocText -split "`n" | Where-Object { $_ -match '^\s*\d' }).Count
+    $btnToc.Text = if ($n) { "⑨ 목차 $n`개 넣음 ✓" } else { '⑨ 목차 넣기 (선택)' }
+}
+
+function Read-Toc([string]$pages) {
+    $tmp = [IO.Path]::GetTempFileName()
+    try {
+        $a = @("`"$pyScript`"", "`"$($script:pdfPath)`"", '-o', "`"$tmp`"", "--read-toc=$pages") + (Get-PageArgs)
+        $code = Invoke-Py -Arguments $a
+        if ($code -ne 0) { return $null }
+        return [IO.File]::ReadAllText($tmp, [Text.Encoding]::UTF8)
+    } finally { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
+}
+
+# 쪽 순서를 바꾸는 선택들. 목차를 읽을 때와 만들 때가 같아야 쪽번호가 맞는다
+function Get-PageArgs {
+    $a = @()
+    if ($chkBack.Checked) { $a += '--back-first' }
+    if ($chkSplit.Checked) {
+        $a += @('--split', "$($cboCols.SelectedIndex + 2)")
+        $ord = $txtOrder.Text.Trim()
+        if ($ord) { $a += @('--split-order', "`"$ord`"") }
+    }
+    return $a
+}
+
+function New-TocForm {
+    $f = New-Object System.Windows.Forms.Form
+    $f.Text = '목차 넣기'
+    $f.ClientSize = New-Object System.Drawing.Size(620, 640)
+    $f.StartPosition = 'CenterParent'
+    $f.FormBorderStyle = 'FixedDialog'
+    $f.MaximizeBox = $false; $f.MinimizeBox = $false
+    $f.BackColor = [System.Drawing.Color]::White
+    $f.Font = $form.Font
+
+    $l1 = New-Object System.Windows.Forms.Label
+    $l1.Text = "한 줄에 하나씩  쪽번호 제목  으로 적습니다.  숫자 없이 적은 줄은 묶음 이름이 됩니다.`r`n쪽번호는 이북에서 몇 번째 쪽인지입니다.  비워 두면 PDF에서 알아서 찾습니다."
+    $l1.Font = $fontHint; $l1.ForeColor = $gray
+    $l1.SetBounds(20, 14, 580, 40)
+
+    $b1 = New-Object System.Windows.Forms.Button
+    $b1.Name = 'read'; $b1.Text = 'PDF에서 자동으로 읽기'
+    $b1.SetBounds(20, 60, 220, 36)
+    $l2 = New-Object System.Windows.Forms.Label
+    $l2.Text = '목차가 있는 쪽 (몰라도 됨)'
+    $l2.Font = $fontHint; $l2.ForeColor = $gray; $l2.TextAlign = 'MiddleRight'
+    $l2.SetBounds(256, 60, 200, 36)
+    $p = New-Object System.Windows.Forms.TextBox
+    $p.Name = 'pages'; $p.SetBounds(464, 64, 136, 30)
+
+    $t = New-Object System.Windows.Forms.TextBox
+    $t.Name = 'text'; $t.Multiline = $true; $t.ScrollBars = 'Both'; $t.WordWrap = $false
+    $t.AcceptsReturn = $true
+    $t.Font = New-Object System.Drawing.Font('맑은 고딕', 10)
+    $t.SetBounds(20, 108, 580, 420)
+    $t.Text = $script:tocText -replace "`r?`n", "`r`n"
+
+    $m = New-Object System.Windows.Forms.Label
+    $m.Name = 'msg'; $m.Font = $fontHint; $m.ForeColor = $gray
+    $m.SetBounds(20, 534, 580, 42)
+
+    $ok = New-Object System.Windows.Forms.Button
+    $ok.Name = 'ok'; $ok.Text = '이 목차로 하기'; $ok.DialogResult = 'OK'
+    $ok.SetBounds(320, 586, 170, 38)
+    $no = New-Object System.Windows.Forms.Button
+    $no.Name = 'no'; $no.Text = '취소'; $no.DialogResult = 'Cancel'
+    $no.SetBounds(500, 586, 100, 38)
+    $f.Controls.AddRange(@($l1, $b1, $l2, $p, $t, $m, $ok, $no))
+    $f.CancelButton = $no
+
+    $b1.Add_Click({
+        $f = $this.FindForm(); $c = $f.Controls
+        if ($c['text'].Text.Trim()) {
+            $ans = [System.Windows.Forms.MessageBox]::Show('지금 적힌 목차를 지우고 새로 읽을까요?',
+                '목차 넣기', 'YesNo', 'Question')
+            if ($ans -ne 'Yes') { return }
+        }
+        foreach ($n in 'read', 'pages', 'text', 'ok', 'no') { $c[$n].Enabled = $false }
+        $script:tocBusy = $true
+        $c['msg'].Text = '목차를 읽는 중입니다…  (10초쯤)'
+        $f.Refresh()
+        try { $got = Read-Toc ($c['pages'].Text -replace '[^\d,~–-]', '') } catch { $got = $null }
+        $script:tocBusy = $false
+        foreach ($n in 'read', 'pages', 'text', 'ok', 'no') { $c[$n].Enabled = $true }
+        if ($got) {
+            $c['text'].Text = $got -replace "`r?`n", "`r`n"
+            $n = @($got -split "`n" | Where-Object { $_ -match '^\d' }).Count
+            $c['msg'].Text = "$n`개를 읽었습니다.  틀린 글자가 있을 수 있으니 꼭 훑어보고 고쳐 주세요.`r`n(예: AI를 '시'로 읽는 일이 있습니다)"
+        } elseif ($null -eq $got) {
+            $c['msg'].Text = '이 PDF에서는 글자를 읽지 못했습니다.  직접 적거나 붙여넣어 주세요.'
+        } else {
+            $c['msg'].Text = '목차를 찾지 못했습니다.  목차가 있는 쪽을 적고 다시 눌러 보거나, 직접 적어 주세요.  예) 4-5'
+        }
+    })
+    # 읽는 도중에 닫으면 사라진 창에 결과를 쓰려다 오류가 난다
+    $f.Add_FormClosing({ if ($script:tocBusy) { $_.Cancel = $true } })
+    return $f
+}
+
+$btnToc.Add_Click({
+    if (-not $script:pdfPath) {
+        [System.Windows.Forms.MessageBox]::Show('먼저 변환할 PDF를 고르세요.', '이북 만들기', 'OK', 'Information') | Out-Null
+        return
+    }
+    Set-Busy $true
+    $ready = Initialize-Py
+    if (-not $ready) { return }
+    Set-Busy $false
+    Say ''
+    $f = New-TocForm
+    # 처음 열 때는 누르지 않아도 바로 읽는다
+    if (-not $script:tocText) { $f.Add_Shown({ $this.Controls['read'].PerformClick() }) }
+    if ($f.ShowDialog($form) -eq 'OK') { Set-Toc $f.Controls['text'].Text }
+    $f.Dispose()
 })
 
 $btnGo.Add_Click({
@@ -635,6 +839,14 @@ $btnGo.Add_Click({
     }
     $txtUrl.Text = $url
 
+    $pw = $txtPw.Text.Trim()
+    if ($pw -and $pw.Length -lt 4) {
+        [System.Windows.Forms.MessageBox]::Show(
+            "비밀번호는 4자 이상으로 적어 주세요.`r`n잠그지 않으려면 비워 두면 됩니다.",
+            '이북 만들기', 'OK', 'Information') | Out-Null
+        return
+    }
+
     $script:outDir = Join-Path $outRoot $slug
     if ((Test-Path -LiteralPath $script:outDir) -and
         (Get-ChildItem -LiteralPath $script:outDir -Force -ErrorAction SilentlyContinue)) {
@@ -649,43 +861,7 @@ $btnGo.Add_Click({
     $bar.Value = 3
     Say 'PDF를 읽는 중입니다…'
 
-    # --- 최초 1회 준비 ---
-    $script:py = Find-Python
-    if (-not $script:py) {
-        $ans = [System.Windows.Forms.MessageBox]::Show(
-            "이북 변환에 필요한 프로그램(Python)이 설치되어 있지 않습니다.`r`n" +
-            "지금 설치할까요?  몇 분 걸리며, 한 번만 하면 됩니다.",
-            '이북 만들기', 'YesNo', 'Question')
-        if ($ans -ne 'Yes') { Set-Busy $false; Say '설치를 취소했습니다.' $true; return }
-        Say '필요한 프로그램을 설치하는 중입니다…  (몇 분 걸립니다)'
-        $wg = Start-Process -FilePath 'winget' -WindowStyle Hidden -PassThru -Wait -ArgumentList @(
-            'install', '--id', 'Python.Python.3.12', '-e', '--source', 'winget',
-            '--accept-source-agreements', '--accept-package-agreements',
-            '--scope', 'user', '--disable-interactivity')
-        $script:py = Find-Python
-        if (-not $script:py) {
-            Set-Busy $false
-            Say '설치에 실패했습니다.' $true
-            [System.Windows.Forms.MessageBox]::Show(
-                "Python 설치에 실패했습니다.`r`nhttps://www.python.org/downloads/ 에서 직접 설치한 뒤 다시 시도해 주세요.",
-                '이북 만들기', 'OK', 'Error') | Out-Null
-            return
-        }
-    }
-
-    if (-not (Test-Libs)) {
-        Say '변환에 필요한 부품을 내려받는 중입니다…  (최초 1회, 1분쯤)'
-        $null = Invoke-Py -Arguments @('-m', 'pip', 'install', '--quiet',
-                                       '--disable-pip-version-check', 'pymupdf', 'pillow')
-        if (-not (Test-Libs)) {
-            Set-Busy $false
-            Say '준비에 실패했습니다.' $true
-            [System.Windows.Forms.MessageBox]::Show(
-                "변환에 필요한 라이브러리를 설치하지 못했습니다.`r`n인터넷 연결을 확인한 뒤 다시 시도해 주세요.",
-                '이북 만들기', 'OK', 'Error') | Out-Null
-            return
-        }
-    }
+    if (-not (Initialize-Py)) { return }
 
     # --- 변환 시작 ---
     Remove-Item $logFile, $errFile -Force -ErrorAction SilentlyContinue
@@ -694,18 +870,20 @@ $btnGo.Add_Click({
     $pyArgs = @('-u', "`"$pyScript`"", "`"$($script:pdfPath)`"", '-o', "`"$($script:outDir)`"",
                 '--title', "`"$title`"", '--format', $fmt, '--clean', '--zip',
                 '--mode', @('high', 'medium', 'light')[$cboMode.SelectedIndex])
-    if ($chkBack.Checked) { $pyArgs += '--back-first' }
     if ($url) { $pyArgs += @('--deploy-url', "`"$url`"") }
-    # 한 장에 여러 쪽이 들어 있는 PDF는 칸별로 갈라 쪽 단위로 만든다
-    if ($chkSplit.Checked) {
-        $pyArgs += @('--split', "$($cboCols.SelectedIndex + 2)")
-        $ord = $txtOrder.Text.Trim()
-        if ($ord) { $pyArgs += @('--split-order', "`"$ord`"") }
+    $pyArgs += Get-PageArgs
+    if ($script:tocText) {
+        $tocFile = Join-Path $env:TEMP 'pdf2ebook-toc.txt'
+        [IO.File]::WriteAllText($tocFile, $script:tocText, (New-Object Text.UTF8Encoding($false)))
+        $pyArgs += @('--toc-text', "`"$tocFile`"")
     }
+    # 비밀번호는 명령줄에 적으면 다른 프로그램에 보이므로 환경변수로 넘기고 바로 지운다
+    if ($pw) { $pyArgs += '--lock'; $env:EBOOK_PASSWORD = $pw }
     # -u : 진행 상황이 버퍼에 갇히지 않고 바로 나오도록 (막대가 멈춰 보이지 않게)
     $script:proc = Start-Process -FilePath $script:py -WindowStyle Hidden -PassThru `
         -RedirectStandardOutput $logFile -RedirectStandardError $errFile `
         -ArgumentList $pyArgs
+    Remove-Item Env:EBOOK_PASSWORD -ErrorAction SilentlyContinue
     $null = $script:proc.Handle     # ★ 아래 주석 참고. 없으면 성공해도 ExitCode가 비어 실패로 보인다
     $timer.Start()
 })
@@ -740,6 +918,8 @@ $btnAgain.Add_Click({
     $txtTitle.Text = ''
     $txtSlug.Text = ''
     $txtUrl.Text = ''
+    $txtPw.Text = ''
+    Set-Toc ''
     $chkBack.Checked = $false
     $bar.Visible = $false
     $bar.Value = 0
