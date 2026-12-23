@@ -1,12 +1,12 @@
 {
-    "version":  "2026.12.23-1",
-    "note":  "비밀번호 잠금(⑧)과 목차 넣기·자동 읽기(⑨) 추가, 두 쪽짜리 목차 인식",
+    "version":  "2026.12.23-2",
+    "note":  "목차 넣기 창에 순서와 작성 예시 추가",
     "files":  [
                   {
                       "path":  "ebook-gui.ps1",
                       "url":  "ebook-gui.ps1",
-                      "sha256":  "4053e60254eba686cd6acde2584344674061a1a49581b2211a585eac6a78324f",
-                      "bytes":  43781
+                      "sha256":  "093e18892409a8aac5ce7d3f11996bf1257083563d8f084c9f08a36eda65c6b3",
+                      "bytes":  44845
                   },
                   {
                       "path":  "icon.ico",
