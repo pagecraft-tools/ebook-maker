@@ -177,6 +177,8 @@ def main() -> int:
     if not mf.exists():
         sys.exit(f"manifest.json이 없습니다: {mf}")
     m = json.loads(mf.read_text(encoding="utf-8"))
+    if "locked" in m:
+        sys.exit("비밀번호로 잠근 이북은 표지가 암호화되어 있어 메일 HTML을 만들 수 없습니다.")
 
     ratio = contrast(args.accent, "#FFFFFF")
     if ratio < 4.5:

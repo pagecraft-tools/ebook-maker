@@ -1,12 +1,12 @@
 {
-    "version":  "2026.12.22-1",
-    "note":  "목차 자동 생성 보완(합본 PDF·2단 차례), 공유 미리보기용 «올릴 주소» 칸 추가",
+    "version":  "2026.12.23-1",
+    "note":  "비밀번호 잠금(⑧)과 목차 넣기·자동 읽기(⑨) 추가, 두 쪽짜리 목차 인식",
     "files":  [
                   {
                       "path":  "ebook-gui.ps1",
                       "url":  "ebook-gui.ps1",
-                      "sha256":  "820ffb070d84bfe54e38b4b61d4a6873182ef806d609db011ea31e133152d38a",
-                      "bytes":  35202
+                      "sha256":  "4053e60254eba686cd6acde2584344674061a1a49581b2211a585eac6a78324f",
+                      "bytes":  43781
                   },
                   {
                       "path":  "icon.ico",
@@ -21,10 +21,16 @@
                       "bytes":  2482
                   },
                   {
+                      "path":  "lockbook.py",
+                      "url":  "lockbook.py",
+                      "sha256":  "5aa69adebfb553f68160396725b66f1693af71605200670dc3baa426495fb8e8",
+                      "bytes":  5396
+                  },
+                  {
                       "path":  "mail-html.py",
                       "url":  "mail-html.py",
-                      "sha256":  "86b1d28a5b99a2b8236c8f336aedc8f52fb41d68b035effa29c3e534ad8be9f2",
-                      "bytes":  10489
+                      "sha256":  "4524d4504f0fc2b500fde84f274d9efc079560e9ee90e32d8408878aa3430e91",
+                      "bytes":  10637
                   },
                   {
                       "path":  "이북만들기.bat",
@@ -39,10 +45,16 @@
                       "bytes":  10207
                   },
                   {
+                      "path":  "ocr.ps1",
+                      "url":  "ocr.ps1",
+                      "sha256":  "ee548a53ea57e4d0ef959880ba235a03fd3df0a36d366e647dece9c2ac6f5713",
+                      "bytes":  2413
+                  },
+                  {
                       "path":  "pdf2ebook.py",
                       "url":  "pdf2ebook.py",
-                      "sha256":  "ed0c3396ac05d8051ef4435e21e6223837aa7269ea01b024ae161897f35b2b84",
-                      "bytes":  57669
+                      "sha256":  "2ef32432b16603917bd74f11cded9d25de306abed88be9d1a835be591e6672b7",
+                      "bytes":  63540
                   },
                   {
                       "path":  "제목바꾸기.bat",
@@ -61,6 +73,12 @@
                       "url":  "start.vbs",
                       "sha256":  "12dae0e483137ed30075c022240ce57cc191719f6c1a832c64ce23a9ebd3e317",
                       "bytes":  556
+                  },
+                  {
+                      "path":  "toc_reader.py",
+                      "url":  "toc_reader.py",
+                      "sha256":  "7c159e509f3bc19cb2e88135a7b8790728429b1205c3ac7bc486090109fcb941",
+                      "bytes":  11056
                   },
                   {
                       "path":  "update.ps1",
@@ -89,14 +107,14 @@
                   {
                       "path":  "viewer/viewer.css",
                       "url":  "viewer/viewer.css",
-                      "sha256":  "ce33fca952f9468ac569fef41f27a4ff494d059cf92d6b0cd275f3672df957e3",
-                      "bytes":  17145
+                      "sha256":  "c3ed2c784f010a9f59a5c83a789fe80b86d488ab8570d3cea387bc2a497f27cb",
+                      "bytes":  18207
                   },
                   {
                       "path":  "viewer/viewer.js",
                       "url":  "viewer/viewer.js",
-                      "sha256":  "b64eea3d21dc910302bedc0be02532769ba70000b70c05e1020da0702ed9d773",
-                      "bytes":  41044
+                      "sha256":  "c706e621f58a1c48603134f04d19f319e29cc3a00e658ef324da6b481dbf019a",
+                      "bytes":  47290
                   },
                   {
                       "path":  "viewer/web.config",
