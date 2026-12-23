@@ -737,7 +737,7 @@ function New-TocForm {
     $f.Font = $form.Font
 
     $l1 = New-Object System.Windows.Forms.Label
-    $l1.Text = "한 줄에 하나씩  쪽번호 제목  으로 적습니다.  숫자 없이 적은 줄은 묶음 이름이 됩니다.`r`n쪽번호는 이북에서 몇 번째 쪽인지입니다.  비워 두면 PDF에서 알아서 찾습니다."
+    $l1.Text = "① 아래 버튼을 누르면 목차를 읽어 옵니다.   ② 틀린 글자만 고칩니다.`r`n③ «이 목차로 하기»를 누르면 끝입니다."
     $l1.Font = $fontHint; $l1.ForeColor = $gray
     $l1.SetBounds(20, 14, 580, 40)
 
@@ -745,7 +745,7 @@ function New-TocForm {
     $b1.Name = 'read'; $b1.Text = 'PDF에서 자동으로 읽기'
     $b1.SetBounds(20, 60, 220, 36)
     $l2 = New-Object System.Windows.Forms.Label
-    $l2.Text = '목차가 있는 쪽 (몰라도 됨)'
+    $l2.Text = '못 찾을 때만: 목차가 있는 쪽'
     $l2.Font = $fontHint; $l2.ForeColor = $gray; $l2.TextAlign = 'MiddleRight'
     $l2.SetBounds(256, 60, 200, 36)
     $p = New-Object System.Windows.Forms.TextBox
@@ -757,6 +757,31 @@ function New-TocForm {
     $t.Font = New-Object System.Drawing.Font('맑은 고딕', 10)
     $t.SetBounds(20, 108, 580, 420)
     $t.Text = $script:tocText -replace "`r?`n", "`r`n"
+
+    # 칸이 비어 있을 때만 보이는 예시. 글자를 적거나 읽어 오면 사라진다
+    $eg = New-Object System.Windows.Forms.Label
+    $eg.Name = 'example'; $eg.ForeColor = $gray; $eg.BackColor = [System.Drawing.Color]::White
+    $eg.Cursor = 'IBeam'
+    $eg.SetBounds(6, 6, 540, 380)
+    $eg.Text = @'
+직접 적을 때는 이렇게 쓰면 됩니다.
+
+
+      3  인사말
+      5  올해의 주요 소식
+    12  직원 인터뷰
+    20  행사 안내
+
+
+앞의 숫자는 그 글이 시작하는 쪽입니다.  (이북 아래쪽에 나오는 쪽번호)
+숫자를 쓰고 한 칸 띄운 뒤 제목을 적고, 줄을 바꿔 다음 것을 적습니다.
+
+목차가 필요 없으면 비워 두고 닫아도 이북은 만들어집니다.
+'@
+    $eg.Visible = -not $t.Text
+    $eg.Add_Click({ $this.Parent.Focus() })
+    $t.Controls.Add($eg)
+    $t.Add_TextChanged({ $this.Controls['example'].Visible = -not $this.Text })
 
     $m = New-Object System.Windows.Forms.Label
     $m.Name = 'msg'; $m.Font = $fontHint; $m.ForeColor = $gray
@@ -788,11 +813,11 @@ function New-TocForm {
         if ($got) {
             $c['text'].Text = $got -replace "`r?`n", "`r`n"
             $n = @($got -split "`n" | Where-Object { $_ -match '^\d' }).Count
-            $c['msg'].Text = "$n`개를 읽었습니다.  틀린 글자가 있을 수 있으니 꼭 훑어보고 고쳐 주세요.`r`n(예: AI를 '시'로 읽는 일이 있습니다)"
+            $c['msg'].Text = "$n`개를 읽었습니다.  틀린 글자가 있을 수 있으니 꼭 훑어보고 고쳐 주세요. (예: AI → 시)`r`n숫자 없는 줄은 묶음 제목입니다. 필요 없으면 지워도 됩니다."
         } elseif ($null -eq $got) {
-            $c['msg'].Text = '이 PDF에서는 글자를 읽지 못했습니다.  직접 적거나 붙여넣어 주세요.'
+            $c['msg'].Text = "이 PDF에서는 글자를 읽지 못했습니다.`r`n위 예시처럼 직접 적거나, 비워 두고 닫아도 됩니다."
         } else {
-            $c['msg'].Text = '목차를 찾지 못했습니다.  목차가 있는 쪽을 적고 다시 눌러 보거나, 직접 적어 주세요.  예) 4-5'
+            $c['msg'].Text = "목차를 찾지 못했습니다.  목차 페이지가 있으면 오른쪽 위 칸에 쪽을 적고 다시 눌러 보세요.  예) 4-5`r`n목차 페이지가 없는 책이면 위 예시처럼 직접 적거나, 비워 두고 닫아도 됩니다."
         }
     })
     # 읽는 도중에 닫으면 사라진 창에 결과를 쓰려다 오류가 난다
