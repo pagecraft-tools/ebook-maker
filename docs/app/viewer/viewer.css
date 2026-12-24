@@ -60,11 +60,14 @@ html, body {
   padding-bottom: env(safe-area-inset-bottom);
 }
 
-.bar-left, .bar-right { display: flex; align-items: center; gap: 2px; }
-.bar-right { margin-left: auto; }
+/* 좌우 묶음이 남는 폭을 똑같이 나눠 가져야 버튼 개수가 달라도 제목이 정중앙에 온다.
+   자리가 모자라면 버튼은 그대로 두고 제목이 비켜나거나 …로 줄어든다. */
+.bar-left, .bar-right { display: flex; flex: 1 1 0; align-items: center; gap: 2px; }
+.bar-right { justify-content: flex-end; }
 
 #title {
-  flex: 1;
+  flex: 0 1 auto;
+  min-width: 0;
   margin: 0;
   padding: 0 12px;
   font-size: 14px;
