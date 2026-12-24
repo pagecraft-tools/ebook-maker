@@ -1,12 +1,12 @@
 {
-    "version":  "2026.12.24-1",
-    "note":  "이북 제목이 화면 정중앙에 오도록 수정",
+    "version":  "2026.12.24-2",
+    "note":  "한 쪽씩 슬라이드로 넘기는 보기 방식 추가(가로형 PDF)",
     "files":  [
                   {
                       "path":  "ebook-gui.ps1",
                       "url":  "ebook-gui.ps1",
-                      "sha256":  "093e18892409a8aac5ce7d3f11996bf1257083563d8f084c9f08a36eda65c6b3",
-                      "bytes":  44845
+                      "sha256":  "d48af96efe786f38dee0f2607ea2c72ef72df37338a3153154c9bdeabaaa832d",
+                      "bytes":  45668
                   },
                   {
                       "path":  "icon.ico",
@@ -53,8 +53,8 @@
                   {
                       "path":  "pdf2ebook.py",
                       "url":  "pdf2ebook.py",
-                      "sha256":  "2ef32432b16603917bd74f11cded9d25de306abed88be9d1a835be591e6672b7",
-                      "bytes":  63540
+                      "sha256":  "a8e1f5dd0ccc8f1d30717c5d5209b910ad52aef1e548b8ee250d9fe05e054241",
+                      "bytes":  64574
                   },
                   {
                       "path":  "제목바꾸기.bat",
@@ -107,14 +107,14 @@
                   {
                       "path":  "viewer/viewer.css",
                       "url":  "viewer/viewer.css",
-                      "sha256":  "9aed0df22b184e1dcb1849cc917aab4103ecac066b07d7e34bb647684546ffc7",
-                      "bytes":  18473
+                      "sha256":  "865cc04752a08ecff57ea7e1a068a0b92cb76674707774708512cf7f588133da",
+                      "bytes":  18916
                   },
                   {
                       "path":  "viewer/viewer.js",
                       "url":  "viewer/viewer.js",
-                      "sha256":  "c706e621f58a1c48603134f04d19f319e29cc3a00e658ef324da6b481dbf019a",
-                      "bytes":  47290
+                      "sha256":  "6368e0356b4f9f574607e0d480a0d34a2f36c3cb156a4a32a4c7f17aec2d1f52",
+                      "bytes":  48915
                   },
                   {
                       "path":  "viewer/web.config",

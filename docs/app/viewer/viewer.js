@@ -33,6 +33,7 @@ let sliding = false;       // 하단 슬라이더를 끄는 중
 let pageW = 0, pageH = 0;
 
 let scale = 1, panX = 0, panY = 0;
+let slideX = 0;            // 슬라이드로 넘기는 동안 책이 옆으로 밀려난 거리
 // 지금 레이아웃에 실제로 반영되어 있는 배율. scale이 여기까지 따라오면
 // transform은 등배(scale 1)가 되고, 그때 브라우저가 원본 이미지로부터
 // 새로 그리기 때문에 글자가 선명해진다. commitZoom() 참고.
@@ -164,7 +165,12 @@ const firstPageOf = (s) => s[0] ?? s[1];
 
 /* ------------------------------------------------------------------ 레이아웃 */
 
+// 가로로 넓은 책(--view slide)은 두 쪽을 펼치면 너무 작아진다. 화면 크기와
+// 상관없이 늘 한 쪽씩, 책장 넘김 대신 옆으로 미는 슬라이드로 보여 준다.
+const slideView = () => M.view === "slide";
+
 function decideOnePage() {
+  if (slideView()) return true;
   if (onePageForced !== null) return onePageForced;
   const r = viewport.clientWidth / Math.max(1, viewport.clientHeight);
   // 세로로 긴 화면(모바일 세로)에서는 두 쪽 펼침이 너무 작아진다
@@ -181,6 +187,7 @@ function layout(keepPage) {
     cur = spreadOfPage(page);
   }
   app.classList.toggle("single-page", onePage);
+  app.classList.toggle("slide-view", slideView());
   book.classList.toggle("one-up", onePage);
 
   const padX = viewport.clientWidth < 700 ? 12 : 56;
@@ -230,7 +237,7 @@ function applyTransform(instant, idx = cur) {
   const dpr = window.devicePixelRatio || 1;
   const snap = (v) => Math.round(v * dpr) / dpr;
   const bw = laidW() * (onePage ? 1 : 2), bh = laidH();
-  const tx = snap((viewport.clientWidth  - bw) / 2 + panX + centerOffset(idx) * k);
+  const tx = snap((viewport.clientWidth  - bw) / 2 + panX + slideX + centerOffset(idx) * k);
   const ty = snap((viewport.clientHeight - bh) / 2 + panY);
   book.classList.toggle("no-anim", !!instant);
   book.style.transform = `translate(${tx}px, ${ty}px) scale(${k})`;
@@ -298,6 +305,32 @@ function makeFlipper(dir, frontPage, backPage) {
   return fl;
 }
 
+/** 다음(이전) 쪽을 화면 바로 바깥에 붙여 두고 책을 통째로 옆으로 민다. */
+async function slideToPage(p, forward) {
+  await preload("base", p);
+  const dist = Math.ceil((viewport.clientWidth + laidW()) / 2);
+  const card = document.createElement("div");
+  card.className = "slide-page";
+  card.style.width = laidW() + "px";
+  card.style.left = (forward ? dist : -dist) + "px";
+  const im = document.createElement("img");
+  showImg(im, "base", p);
+  card.appendChild(im);
+  book.appendChild(card);
+  book.getBoundingClientRect();                 // 리플로우
+
+  slideX = forward ? -dist : dist;
+  applyTransform(false);
+  await wait(FLIP_MS);
+
+  // 화면 밖에 있는 원래 자리에 그림을 다 그려 둔 뒤 제자리로 되돌려야 깜빡이지 않는다
+  setSlot(slotR, p, "base");
+  await Promise.race([slotR.querySelector("img").decode().catch(() => {}), wait(300)]);
+  slideX = 0;
+  applyTransform(true);
+  card.remove();
+}
+
 async function goToSpread(idx) {
   idx = clamp(idx, 0, spreads.length - 1);
   if (animating || idx === cur) return;
@@ -316,9 +349,12 @@ async function goToSpread(idx) {
   const from = spreads[cur], to = spreads[idx];
   animating = true;
   setNavDisabled(true);
-  book.classList.add("flipping");     // 넘기는 동안만 3D 공간을 연다
+  if (!slideView()) book.classList.add("flipping");   // 넘기는 동안만 3D 공간을 연다
 
-  if (onePage) {
+  if (slideView()) {
+    await slideToPage(to[1], forward);
+    cur = idx;
+  } else if (onePage) {
     // 한 쪽 보기에서는 페이지가 늘 오른쪽 슬롯 하나에만 있다.
     //  · 앞으로 : 현재 장이 왼쪽으로 넘어가며 다음 장이 드러난다
     //  · 뒤로   : 이전 장이 왼쪽에서 되돌아와 현재 장을 덮는다
@@ -929,6 +965,7 @@ function bindEvents() {
   addEventListener("afterprint", () => { $("#printarea").innerHTML = ""; });
 
   $("#btn-spread").onclick = () => {
+    if (slideView()) return;
     onePageForced = !decideOnePage();
     layout();
     render(true);
@@ -1166,6 +1203,7 @@ function askPassword(pub) {
         const m = await unsealJSON("manifest", L.data);
         lockRev = L.salt.slice(0, 8);
         m.title = pub.title;               // 제목만 바꾸면 겉의 제목만 바뀐다
+        m.view = pub.view;                 // 보기 방식도 겉에 적힌 것을 따른다
         box.remove();
         $("#loader").hidden = false;
         done(m);

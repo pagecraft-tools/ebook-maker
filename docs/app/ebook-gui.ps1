@@ -272,6 +272,19 @@ PDF를 열었을 때 1쪽이 뒤표지, 2쪽이 앞표지이면 켜세요.
 PDF 원본은 바뀌지 않습니다.
 '@)
 
+# 가로로 넓은 PDF는 두 쪽을 펼치면 작아진다. 책마다 다르므로 이것도 다음 책에서는 꺼진다.
+$chkSlide = New-Object System.Windows.Forms.CheckBox
+$chkSlide.Text = '한 쪽씩 슬라이드로 넘기기 (가로형)'
+$chkSlide.Font = $fontHint
+$chkSlide.Location = New-Object System.Drawing.Point(372, 200)
+$chkSlide.Size = New-Object System.Drawing.Size(256, 26)
+$form.Controls.Add($chkSlide)
+$tipBack.SetToolTip($chkSlide, @'
+가로로 넓은 PDF라서 두 쪽을 펼치면 작게 보일 때 켜세요.
+PC와 휴대폰 모두 한 쪽씩, 옆으로 미는 슬라이드로 넘어갑니다.
+끄면 지금까지처럼 책장을 넘기는 펼침 보기입니다.
+'@)
+
 # ② 제목
 $null = New-Label '② 이북 제목' 32 212 300 24 $fontStep $null
 $txtTitle = New-Object System.Windows.Forms.TextBox
@@ -569,6 +582,7 @@ function Set-Busy([bool]$busy) {
     $btnOut.Enabled   = -not $busy
     $btnToc.Enabled   = -not $busy
     $chkBack.Enabled  = -not $busy
+    $chkSlide.Enabled = -not $busy
     $chkSplit.Enabled = -not $busy
     $cboCols.Enabled  = (-not $busy) -and $chkSplit.Checked
     $txtOrder.Enabled = (-not $busy) -and $chkSplit.Checked
@@ -896,6 +910,7 @@ $btnGo.Add_Click({
                 '--title', "`"$title`"", '--format', $fmt, '--clean', '--zip',
                 '--mode', @('high', 'medium', 'light')[$cboMode.SelectedIndex])
     if ($url) { $pyArgs += @('--deploy-url', "`"$url`"") }
+    if ($chkSlide.Checked) { $pyArgs += @('--view', 'slide') }
     $pyArgs += Get-PageArgs
     if ($script:tocText) {
         $tocFile = Join-Path $env:TEMP 'pdf2ebook-toc.txt'
@@ -946,6 +961,7 @@ $btnAgain.Add_Click({
     $txtPw.Text = ''
     Set-Toc ''
     $chkBack.Checked = $false
+    $chkSlide.Checked = $false
     $bar.Visible = $false
     $bar.Value = 0
     $btnGo.Visible = $true
