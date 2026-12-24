@@ -923,12 +923,24 @@ def build(args: argparse.Namespace) -> int:
             changed_title = args.title
             print(f"  제목 변경: {old!r} → {args.title!r}")
 
+        if args.view:
+            mf = out_dir / "manifest.json"
+            if not mf.exists():
+                sys.exit(f"manifest.json이 없습니다: {mf}")
+            data = json.loads(mf.read_text(encoding="utf-8"))
+            data.pop("view", None)
+            if args.view == "slide":
+                data["view"] = "slide"
+            mf.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")),
+                          encoding="utf-8")
+            print(f"  보기 방식: {args.view}")
+
         version = copy_viewer(out_dir, changed_title)
         print(f"✓ 뷰어 파일만 갱신했습니다 (버전 {version}) → {out_dir}")
         if changed_title:
             print("  index.html · manifest.json · manifest.js 세 파일을 서버에 덮어쓰세요.")
         else:
-            print("  index.html · viewer.css · viewer.js · manifest.js 네 파일을 서버에 덮어쓰세요.")
+            print("  index.html · viewer.css · viewer.js · manifest.js · manifest.json 다섯 파일을 서버에 덮어쓰세요.")
         return 0
 
     pdf_path = Path(args.pdf).resolve()
@@ -1165,6 +1177,8 @@ def build(args: argparse.Namespace) -> int:
         if stray:
             sys.exit(f"잠기지 않은 예전 파일이 남아 있어 중단했습니다: {stray[0]}\n"
                      f"폴더를 연 창을 닫고 다시 시도하거나, 폴더 이름을 바꿔 주세요.")
+    if args.view == "slide":
+        manifest["view"] = "slide"      # 잠긴 이북에서도 겉에 적는다 (viewer.js askPassword)
     (out_dir / "manifest.json").write_text(
         json.dumps(manifest, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     (out_dir / "search.json").write_text(
@@ -1264,6 +1278,10 @@ def main() -> int:
     g.add_argument("--spread-start", type=int, default=None, choices=(0, 1),
                    help="1이면 1쪽을 표지로 단독 표시, 0이면 처음부터 두 쪽씩 "
                         "(기본: --split --split-order reading 이면 0, 그 외 1)")
+    g.add_argument("--view", choices=("flip", "slide"), default=None,
+                   help="flip=책장을 넘기는 펼침 보기(기본), slide=PC에서도 한 쪽씩 "
+                        "옆으로 밀어 넘기기(가로로 넓은 책). --viewer-only 와 함께 쓰면 "
+                        "이미 만든 이북의 보기 방식만 바꾼다")
     g.add_argument("--rtl", action="store_true",
                    help="우철(오른쪽에서 왼쪽으로 넘김)")
 
