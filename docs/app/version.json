@@ -1,6 +1,6 @@
 {
-    "version":  "2026.12.23-2",
-    "note":  "목차 넣기 창에 순서와 작성 예시 추가",
+    "version":  "2026.12.24-1",
+    "note":  "이북 제목이 화면 정중앙에 오도록 수정",
     "files":  [
                   {
                       "path":  "ebook-gui.ps1",
@@ -107,8 +107,8 @@
                   {
                       "path":  "viewer/viewer.css",
                       "url":  "viewer/viewer.css",
-                      "sha256":  "c3ed2c784f010a9f59a5c83a789fe80b86d488ab8570d3cea387bc2a497f27cb",
-                      "bytes":  18207
+                      "sha256":  "9aed0df22b184e1dcb1849cc917aab4103ecac066b07d7e34bb647684546ffc7",
+                      "bytes":  18473
                   },
                   {
                       "path":  "viewer/viewer.js",
