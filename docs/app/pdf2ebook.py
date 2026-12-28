@@ -43,6 +43,7 @@ except ImportError:
 
 
 import lockbook
+import share_image
 import toc_reader
 
 VIEWER_FILES = ("index.html", "viewer.css", "viewer.js")
@@ -805,6 +806,32 @@ def is_locked(out_dir: Path) -> bool:
         return False
 
 
+def ensure_share_image(out_dir: Path, fmt: str) -> bool:
+    """공유 미리보기 그림(share.jpg)이 없으면 표지로 만든다. 있으면 True.
+
+    이미 있는 share.jpg는 건드리지 않는다. 자동으로 잘린 자리가 마음에 안 들어
+    손으로 만든 그림을 넣어 둔 것일 수 있다. 실패해도 이북 자체는 멀쩡하므로
+    멈추지 않고, 예전처럼 표지 그림을 그대로 건다.
+    """
+    dst = out_dir / share_image.SHARE_NAME
+    if dst.exists():
+        return True
+    # 제목 둘레만 당겨 자르므로 큰 그림(zoom)에서 떠야 흐려지지 않는다
+    for tier in ("zoom", "base"):
+        src = out_dir / "pages" / tier / f"1.{fmt}"
+        if not src.exists():
+            continue
+        try:
+            with Image.open(src) as img:
+                share_image.make_share(img, dst)
+            return True
+        except Exception as e:
+            dst.unlink(missing_ok=True)
+            print(f"  ⚠ 공유 그림을 만들지 못해 표지를 그대로 씁니다: {e}")
+            return False
+    return False
+
+
 def copy_viewer(out_dir: Path, title: str | None = None,
                 fmt: str | None = None, site_url: str | None = None) -> str:
     """뷰어 파일을 출력 폴더로 복사하고, 캐시 무효화용 버전 스탬프를 찍는다.
@@ -817,7 +844,7 @@ def copy_viewer(out_dir: Path, title: str | None = None,
     페이스북 같은 곳에 링크를 공유할 때 미리보기에 제목이 뜨지 않는다.
 
     이미지 확장자도 마찬가지다. 쪽 이미지는 뷰어가 manifest의 format을 보고
-    불러오지만, og:image와 파비콘은 브라우저·SNS가 html만 읽고 바로 가져가므로
+    불러오지만, 파비콘(과 share.jpg를 못 만들었을 때의 og:image)은 브라우저·SNS가 html만 읽고 바로 가져가므로
     실제 확장자로 바꿔 두지 않으면 공유 미리보기와 탭 아이콘이 깨진다.
 
     og:image는 https://로 시작하는 전체 주소여야 카카오톡 등에서 확실히 뜬다.
@@ -861,11 +888,17 @@ def copy_viewer(out_dir: Path, title: str | None = None,
     version = digest.hexdigest()[:8]
 
     html = (viewer_src / "index.html").read_text(encoding="utf-8")
+    og_image = ('<meta property="og:image" content="./share.jpg">\n'
+                '<meta property="og:image:width" content="1200">\n'
+                '<meta property="og:image:height" content="600">\n')
     if is_locked(out_dir):
         # 표지도 암호화되어 있어 공유 미리보기 그림과 탭 아이콘으로 쓸 수 없다
-        html = (html.replace('<meta property="og:image" content="./pages/base/1.webp">\n', "")
+        html = (html.replace(og_image, "")
                     .replace('<link rel="icon" href="./pages/thumb/1.webp">',
                              '<link rel="icon" href="data:,">'))
+    elif not ensure_share_image(out_dir, fmt):
+        html = html.replace(
+            og_image, '<meta property="og:image" content="./pages/base/1.webp">\n')
     html = (html.replace('href="./viewer.css"', f'href="./viewer.css?v={version}"')
                 .replace('src="./viewer.js"',   f'src="./viewer.js?v={version}"')
                 .replace('src="./manifest.js"', f'src="./manifest.js?v={js_hash}"'))
@@ -935,12 +968,15 @@ def build(args: argparse.Namespace) -> int:
                           encoding="utf-8")
             print(f"  보기 방식: {args.view}")
 
+        had_share = (out_dir / share_image.SHARE_NAME).exists()
         version = copy_viewer(out_dir, changed_title)
+        extra = ("" if had_share or not (out_dir / share_image.SHARE_NAME).exists()
+                 else "\n  공유 그림 share.jpg도 새로 만들었으니 함께 올려 주세요.")
         print(f"✓ 뷰어 파일만 갱신했습니다 (버전 {version}) → {out_dir}")
         if changed_title:
-            print("  index.html · manifest.json · manifest.js 세 파일을 서버에 덮어쓰세요.")
+            print("  index.html · manifest.json · manifest.js 세 파일을 서버에 덮어쓰세요." + extra)
         else:
-            print("  index.html · viewer.css · viewer.js · manifest.js · manifest.json 다섯 파일을 서버에 덮어쓰세요.")
+            print("  index.html · viewer.css · viewer.js · manifest.js · manifest.json 다섯 파일을 서버에 덮어쓰세요." + extra)
         return 0
 
     pdf_path = Path(args.pdf).resolve()
@@ -1185,6 +1221,9 @@ def build(args: argparse.Namespace) -> int:
         json.dumps(search_index, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
     # --- 뷰어 복사 ---
+    # 새로 만들 때는 표지가 바뀌었을 수 있으니 예전 공유 그림을 치우고 다시 뜬다.
+    # 잠긴 이북에 예전 표지가 남아 새어 나가는 일도 막는다.
+    (out_dir / share_image.SHARE_NAME).unlink(missing_ok=True)
     copy_viewer(out_dir, title, args.format, args.deploy_url or "")
     if not args.deploy_url and not key:
         print("  ⚠ 올릴 주소를 적지 않아, 링크를 공유할 때 표지 그림이 안 뜰 수 있습니다.")

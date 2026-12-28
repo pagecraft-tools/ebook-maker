@@ -1,6 +1,6 @@
 {
-    "version":  "2026.12.24-2",
-    "note":  "한 쪽씩 슬라이드로 넘기는 보기 방식 추가(가로형 PDF)",
+    "version":  "2026.12.28-1",
+    "note":  "공유이미지(share.jpg) 자동 생성 — 제목·메인 그림이 가운데 오게 자름",
     "files":  [
                   {
                       "path":  "ebook-gui.ps1",
@@ -53,8 +53,8 @@
                   {
                       "path":  "pdf2ebook.py",
                       "url":  "pdf2ebook.py",
-                      "sha256":  "a8e1f5dd0ccc8f1d30717c5d5209b910ad52aef1e548b8ee250d9fe05e054241",
-                      "bytes":  64574
+                      "sha256":  "44fdb3a369ab853571f9dd1c39da43102e52a5c5c25230e2a3948ff549709462",
+                      "bytes":  66571
                   },
                   {
                       "path":  "제목바꾸기.bat",
@@ -67,6 +67,12 @@
                       "url":  "retitle.ps1",
                       "sha256":  "262b4ea0464455d37e70c495091122228635f65f7684e2dd277606b6e04804c5",
                       "bytes":  4127
+                  },
+                  {
+                      "path":  "share_image.py",
+                      "url":  "share_image.py",
+                      "sha256":  "ad2dc6d684ddeb7ef3507aa9979e70b37b0139cb42697a4472e5154d1e93a144",
+                      "bytes":  4391
                   },
                   {
                       "path":  "이북만들기(버튼).vbs",
@@ -101,8 +107,8 @@
                   {
                       "path":  "viewer/index.html",
                       "url":  "viewer/index.html",
-                      "sha256":  "f5e08a46a101bc95c05131f148f599ef97ce1628c35dbfa51ae15e58fecf0f4e",
-                      "bytes":  6178
+                      "sha256":  "e9879b54b5cd97b2f791755471fbafac6af0476a2c531b496b94e16f9db08c41",
+                      "bytes":  6266
                   },
                   {
                       "path":  "viewer/viewer.css",
