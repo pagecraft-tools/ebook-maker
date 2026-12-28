@@ -275,6 +275,48 @@ def build_page_plan(doc, cols: int, order_spec: str | None, rtl: bool,
     return [slots[k] for k in order], trimmed
 
 
+SPREAD_RATIO = 1.5      # 가장 좁은 장보다 이만큼 넓으면 두 쪽이 붙은 장으로 본다
+
+
+def build_spread_plan(doc, rtl: bool,
+                      trim: bool) -> tuple[list[tuple[int, tuple | None]], bool]:
+    """양면이 한 장으로 붙은 원고를 한 쪽씩 푼다. 낱장으로 들어 있는 쪽은 그대로 둔다.
+
+    표지만 낱장이고 본문은 양면인 PDF가 흔하다. 모든 장을 똑같이 반으로 자르면
+    표지가 두 동강 나므로, 장마다 가로세로 비율을 보고 양면인 장만 자른다.
+    모든 장의 비율이 비슷하면 견줄 낱장이 없으니, 가로로 넓은 장을 양면으로 본다.
+    """
+    rects = [base_rect(doc[i], trim) for i in range(doc.page_count)]
+    ratios = [r.width / r.height for r, _ in rects]
+    lo = min(ratios)
+    limit = lo * SPREAD_RATIO if max(ratios) >= lo * SPREAD_RATIO else 1.0
+
+    plan: list[tuple[int, tuple | None]] = []
+    for i, ((r, cut), ratio) in enumerate(zip(rects, ratios)):
+        if ratio < limit or ratio <= 1.0:
+            plan.append((i, (r.x0, r.y0, r.x1, r.y1) if cut else None))
+            continue
+        mid = r.x0 + r.width / 2
+        halves = [(i, (r.x0, r.y0, mid, r.y1)), (i, (mid, r.y0, r.x1, r.y1))]
+        plan.extend(reversed(halves) if rtl else halves)
+    if len(plan) == doc.page_count:
+        sys.exit("양면이 붙어 있는 장을 찾지 못했습니다. 이미 한 쪽씩 나뉜 PDF로 보입니다.\n"
+                 "나누기를 끄고 다시 만들어 주세요.")
+    return plan, any(cut for _, cut in rects)
+
+
+def spread_start_for(plan: list) -> int:
+    """붙어 있던 두 쪽이 펼쳤을 때도 나란히 놓이는 시작 방식(0 또는 1)을 고른다."""
+    at = [k for k in range(len(plan) - 1) if plan[k][0] == plan[k + 1][0]]
+    odd = sum(k % 2 for k in at)            # 1쪽이 혼자 서야 짝이 맞는 장의 수
+    start = 1 if odd * 2 > len(at) else 0
+    off = [k + 1 for k in at if k % 2 != start]
+    if off:
+        print("  ⚠ 낱장이 중간에 섞여 있어 다음 쪽은 원래 짝과 나란히 놓이지 않습니다: "
+              + ", ".join(f"{p}–{p + 1}쪽" for p in off))
+    return start
+
+
 def plan_rect(doc, src: int, clip: tuple | None):
     return fitz.Rect(*clip) if clip else doc[src].rect
 
@@ -1025,9 +1067,13 @@ def build(args: argparse.Namespace) -> int:
         sys.exit("페이지가 없는 PDF입니다.")
 
     # 한 장에 여러 쪽이 들어 있는 PDF(리플렛·스프레드)를 쪽 단위로 풀어낸다
-    cols = args.split or 1
-    plan, trimmed = build_page_plan(doc, cols, args.split_order, args.rtl,
-                                    not args.no_trim)
+    if args.split_spreads:
+        cols = 2
+        plan, trimmed = build_spread_plan(doc, args.rtl, not args.no_trim)
+    else:
+        cols = args.split or 1
+        plan, trimmed = build_page_plan(doc, cols, args.split_order, args.rtl,
+                                        not args.no_trim)
     # 인쇄용 표지는 [뒤표지|앞표지]가 한 판이라, 낱장으로 내보내면 뒤표지가 맨 앞에 온다.
     # 그대로 두면 표지가 안 보일 뿐 아니라 펼침면 좌우 짝도 전부 한 쪽씩 밀린다.
     if args.back_first:
@@ -1053,7 +1099,9 @@ def build(args: argparse.Namespace) -> int:
 
     # 아트보드가 이미 읽는 순서(1|2, 3|4 …)라면 자른 쪽들은 원래 짝대로 붙어야
     # 디자인이 이어진다. 그래서 이 경우에만 처음부터 두 쪽씩 펼친다.
-    if args.spread_start is None:
+    if args.spread_start is None and args.split_spreads:
+        args.spread_start = spread_start_for(plan)
+    elif args.spread_start is None:
         reading = (args.split_order or "reading").strip().lower() == "reading"
         # 뒤표지를 뒤로 보냈으면 이제 1쪽이 앞표지이므로 혼자 선다
         args.spread_start = 0 if (cols == 2 and reading and not args.back_first) else 1
@@ -1110,7 +1158,9 @@ def build(args: argparse.Namespace) -> int:
     size = (f"판형 {page_w_pt / 72 * 25.4:.0f}×{page_h_pt / 72 * 25.4:.0f}mm")
     if cols > 1:
         note = "재단여백 떼고 " if trimmed else ""
-        print(f"페이지 : {n_src}장 → {n_pages}쪽 ({note}한 장을 {cols}등분)"
+        how = (f"양면 {n_pages - n_src}장만 반으로" if args.split_spreads
+               else f"한 장을 {cols}등분")
+        print(f"페이지 : {n_src}장 → {n_pages}쪽 ({note}{how})"
               f"  |  쪽 {size}")
     else:
         print(f"페이지 : {n_pages}쪽  |  "
@@ -1339,6 +1389,9 @@ def main() -> int:
                    metavar="N",
                    help="한 장에 여러 쪽이 들어 있는 PDF(리플렛 등)를 세로로 N등분해 "
                         "쪽 단위로 만든다.  값을 생략하면 2등분")
+    g.add_argument("--split-spreads", action="store_true",
+                   help="두 쪽이 한 장으로 붙은 양면 원고를 한 쪽씩 나눈다. "
+                        "낱장으로 들어 있는 표지 등은 자르지 않는다")
     g.add_argument("--split-order", metavar="ORDER",
                    help="--split 이후의 쪽 순서.  reading=자른 그대로(기본), "
                         "saddle=중철 배열 풀기(2등분 전용), 또는 왼쪽 칸부터 차례로 "
@@ -1405,6 +1458,8 @@ def main() -> int:
         args.clean = True       # 잠그지 않은 예전 파일이 섞이면 안 된다
     if args.split is not None and args.split < 2:
         ap.error(f"--split 은 2 이상이어야 합니다 (받은 값: {args.split})")
+    if args.split_spreads and args.split:
+        ap.error("--split-spreads 와 --split 은 함께 쓸 수 없습니다")
     if args.split_order and not args.split:
         ap.error("--split-order 는 --split 과 함께 써야 합니다")
     if args.deploy_url:

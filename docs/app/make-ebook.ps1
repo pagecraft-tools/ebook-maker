@@ -8,6 +8,7 @@ param(
     [string]$Url,          # 이북이 올라갈 주소 (공유 미리보기용, 선택)
     [string]$Slug,
     [switch]$NoPrompt,         # 자동 실행용 (미리보기 묻지 않음)
+    [switch]$SplitSpreads,     # 양면이 한 장으로 붙은 원고를 한 쪽씩 (낱장 표지는 그대로)
     [int]$Split,               # 한 장에 여러 쪽이 든 PDF(리플렛)를 세로로 N등분 (2 이상)
     [string]$SplitOrder,       # 나눈 뒤 쪽 순서: reading(기본) / saddle /
                                # 왼쪽 칸부터 그 칸이 몇 쪽인지 (예: "6,7,8,1,2,3,4,5")
@@ -196,6 +197,7 @@ Say "  형식  : $Format"
 Say ''
 
 $pyArgs = @($Pdf, '-o', $out, '--title', $Title, '--format', $Format, '--clean', '--zip')
+if ($SplitSpreads) { $pyArgs += '--split-spreads' }
 if ($Split -ge 2) { $pyArgs += @('--split', "$Split") }
 if ($Url) { $pyArgs += @('--deploy-url', $Url) }
 if ($SplitOrder) { $pyArgs += @('--split-order', $SplitOrder) }

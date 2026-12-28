@@ -370,9 +370,9 @@ $tipMode.SetToolTip($cboMode, @'
                       그래도 해상도는 예전 것보다 높습니다.
 '@)
 
-# ⑥ 리플렛 나누기
+# ⑥ 한 장을 여러 쪽으로 나누기 (양면 원고 · 리플렛)
 $chkSplit = New-Object System.Windows.Forms.CheckBox
-$chkSplit.Text = '⑥ 리플렛 나누기'
+$chkSplit.Text = '⑥ 한 장을 나누기'
 $chkSplit.Font = $fontStep
 $chkSplit.Location = New-Object System.Drawing.Point(32, 558)
 $chkSplit.Size = New-Object System.Drawing.Size(200, 26)
@@ -385,6 +385,7 @@ $cboCols.DropDownStyle = 'DropDownList'
 $cboCols.Location = New-Object System.Drawing.Point(240, 556)
 $cboCols.Size = New-Object System.Drawing.Size(388, 30)
 $null = $cboCols.Items.AddRange(@(
+    '양면 원고  →  한 쪽씩 (낱장은 그대로)',
     '한 장에 2칸  →  4면 리플렛',
     '한 장에 3칸  →  6면 리플렛',
     '한 장에 4칸  →  8면 리플렛'))
@@ -392,7 +393,24 @@ $cboCols.SelectedIndex = 0
 $cboCols.Enabled = $false
 $form.Controls.Add($cboCols)
 
-$null = New-Label 'PDF 한 장에 여러 칸이 나란히 들어 있는 리플렛일 때 켜세요. 재단여백은 알아서 떼어냅니다.' 52 590 576 20 $fontHint $gray
+$null = New-Label '두 쪽이 한 장에 붙은 양면 원고나 리플렛일 때 켜세요. 재단여백은 알아서 떼어냅니다.' 52 590 576 20 $fontHint $gray
+
+$tipSplit = New-Object System.Windows.Forms.ToolTip
+$tipSplit.InitialDelay = 300
+$tipSplit.AutoPopDelay = 30000
+$tipSplitText = @'
+양면 원고  PDF 한 장에 왼쪽·오른쪽 두 쪽이 붙어 있을 때 고르세요.
+           양면인 장만 반으로 나누고, 낱장으로 된 표지는 자르지 않습니다.
+           첫 장이 [뒤표지 | 앞표지]로 붙어 있으면 위쪽의
+           «첫 장이 뒤표지예요»도 함께 켜세요.
+
+리플렛     한 장이 2~4칸으로 접히는 인쇄물일 때 고르세요.
+           모든 장을 같은 칸 수로 나누고, 쪽 순서를 적을 수 있습니다.
+
+PDF 원본은 바뀌지 않습니다.
+'@
+$tipSplit.SetToolTip($chkSplit, $tipSplitText)
+$tipSplit.SetToolTip($cboCols, $tipSplitText)
 
 $lblOrder = New-Label '쪽 순서' 52 618 66 24 $fontHint $gray
 $txtOrder = New-Object System.Windows.Forms.TextBox
@@ -400,12 +418,15 @@ $txtOrder.Location = New-Object System.Drawing.Point(122, 614)
 $txtOrder.Size = New-Object System.Drawing.Size(506, 30)
 $txtOrder.Enabled = $false
 $form.Controls.Add($txtOrder)
-$null = New-Label '비워 두면 자른 그대로.  왼쪽 칸부터 차례로, 그 칸이 몇 쪽인지 적으세요:  6,7,8,1,2,3,4,5' 122 648 506 20 $fontHint $gray
+$null = New-Label '리플렛만.  비우면 자른 그대로.  왼쪽 칸부터 그 칸이 몇 쪽인지:  6,7,8,1,2,3,4,5' 122 648 506 20 $fontHint $gray
 
-$chkSplit.Add_CheckedChanged({
-    $cboCols.Enabled  = $chkSplit.Checked
-    $txtOrder.Enabled = $chkSplit.Checked
-})
+# 쪽 순서는 리플렛에서만 쓴다 (목록의 첫 칸이 양면 원고)
+function Update-Split {
+    $cboCols.Enabled  = $chkSplit.Enabled -and $chkSplit.Checked
+    $txtOrder.Enabled = $cboCols.Enabled -and $cboCols.SelectedIndex -gt 0
+}
+$chkSplit.Add_CheckedChanged({ Update-Split })
+$cboCols.Add_SelectedIndexChanged({ Update-Split })
 
 # ⑦ 올릴 주소 — 카카오톡 등의 공유 미리보기는 그림 주소가 https://로 시작해야 뜬다.
 $null = New-Label '⑦ 올릴 주소 (선택)' 32 684 200 26 $fontStep $null
@@ -584,8 +605,7 @@ function Set-Busy([bool]$busy) {
     $chkBack.Enabled  = -not $busy
     $chkSlide.Enabled = -not $busy
     $chkSplit.Enabled = -not $busy
-    $cboCols.Enabled  = (-not $busy) -and $chkSplit.Checked
-    $txtOrder.Enabled = (-not $busy) -and $chkSplit.Checked
+    Update-Split
     $txtTitle.Enabled = -not $busy
     $txtSlug.Enabled  = -not $busy
     $txtUrl.Enabled   = -not $busy
@@ -732,8 +752,10 @@ function Read-Toc([string]$pages) {
 function Get-PageArgs {
     $a = @()
     if ($chkBack.Checked) { $a += '--back-first' }
-    if ($chkSplit.Checked) {
-        $a += @('--split', "$($cboCols.SelectedIndex + 2)")
+    if ($chkSplit.Checked -and $cboCols.SelectedIndex -eq 0) {
+        $a += '--split-spreads'
+    } elseif ($chkSplit.Checked) {
+        $a += @('--split', "$($cboCols.SelectedIndex + 1)")
         $ord = $txtOrder.Text.Trim()
         if ($ord) { $a += @('--split-order', "`"$ord`"") }
     }
@@ -962,6 +984,9 @@ $btnAgain.Add_Click({
     Set-Toc ''
     $chkBack.Checked = $false
     $chkSlide.Checked = $false
+    $chkSplit.Checked = $false
+    $cboCols.SelectedIndex = 0
+    $txtOrder.Text = ''
     $bar.Visible = $false
     $bar.Value = 0
     $btnGo.Visible = $true

@@ -1,12 +1,12 @@
 {
-    "version":  "2026.12.28-3",
-    "note":  "지금 보는 쪽의 링크를 공유하는 버튼 추가, 좁은 휴대폰에서 화면이 옆으로 넘치던 문제 수정",
+    "version":  "2026.12.28-4",
+    "note":  "두 쪽이 한 장으로 붙은 양면 원고를 한 쪽씩 나누는 선택 추가(낱장 표지는 그대로)",
     "files":  [
                   {
                       "path":  "ebook-gui.ps1",
                       "url":  "ebook-gui.ps1",
-                      "sha256":  "d48af96efe786f38dee0f2607ea2c72ef72df37338a3153154c9bdeabaaa832d",
-                      "bytes":  45668
+                      "sha256":  "f6a1fb211fc8f11bae179ee7108009803dc9740cf735c0bb274ea0a3dbaef0b0",
+                      "bytes":  46836
                   },
                   {
                       "path":  "icon.ico",
@@ -41,8 +41,8 @@
                   {
                       "path":  "make-ebook.ps1",
                       "url":  "make-ebook.ps1",
-                      "sha256":  "40fb081d6fa370fe986a50c162ee57404bcbec2ceb69d33efe45d9b84f6b3b8a",
-                      "bytes":  10207
+                      "sha256":  "9e69f0d29fd851ff8297f4ad32d45f763f9962f0b5e61bb541d0d667b232e9a1",
+                      "bytes":  10373
                   },
                   {
                       "path":  "ocr.ps1",
@@ -53,8 +53,8 @@
                   {
                       "path":  "pdf2ebook.py",
                       "url":  "pdf2ebook.py",
-                      "sha256":  "c35e6d778810b8017ed59c17448f3ca0d34c587072b43151589a4959aff5f66d",
-                      "bytes":  68350
+                      "sha256":  "a3977f9ec9209cafcb9941e1180e70f7dc40827fb9fd5e8399d988d94b99bc51",
+                      "bytes":  71287
                   },
                   {
                       "path":  "제목바꾸기.bat",
