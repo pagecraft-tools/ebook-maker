@@ -4,7 +4,8 @@
   프로그램 파일을 고친 뒤 이 스크립트 하나만 돌리면 배포가 끝난다.
     ① docs/app 안의 모든 파일 해시를 계산해 version.json을 새로 쓴다
     ② 저장소 주소(git remote)에서 실제 설치 주소를 뽑아 안내 페이지·설치 파일을 찍어낸다
-    ③ 커밋하고 push한다
+    ③ 개인정보·보안 점검을 한다. 하나라도 걸리면 여기서 멈춘다
+    ④ 커밋하고 push한다
 
   push가 끝나고 1~2분이면 GitHub Pages에 반영되고, 그때부터 사용자들이 프로그램을
   켤 때마다 자동으로 새 버전을 받아간다.
@@ -137,12 +138,33 @@ foreach ($name in @('install.ps1', 'index.html', 'setup.bat')) {
 # Jekyll이 손대지 않도록. 없으면 GitHub Pages가 파일을 임의로 걸러낸다.
 Set-Content -LiteralPath (Join-Path $docs '.nojekyll') -Value '' -NoNewline
 
+# --- ④ 공개 전 점검 ---
+# 점검 프로그램과 목록은 공개하지 않으므로 이 저장소에는 없다(작업 폴더의 tools).
+# 못 찾거나 실행하지 못해도 멈춘다. 점검 없이 올라가는 길을 만들지 않는다.
+$check = Join-Path $root '..\..\..\tools\publish_check.py'
+if (-not (Test-Path -LiteralPath $check)) {
+    Write-Host '  [오류] 공개 전 점검 프로그램을 찾지 못해 중단합니다: tools\publish_check.py' -ForegroundColor Red
+    exit 1
+}
+$old = $ErrorActionPreference
+$ErrorActionPreference = 'Continue'
+$checkCode = 2
+try {
+    & python $check $root "--note=$($Note -replace '"', "'")" | ForEach-Object { Write-Host $_ }
+    $checkCode = $LASTEXITCODE
+} catch { Write-Host "  $($_.Exception.Message)" -ForegroundColor Red }
+$ErrorActionPreference = $old
+if ($checkCode -ne 0) {
+    Write-Host '  개인정보·보안 점검을 통과하지 못해 올리지 않았습니다.' -ForegroundColor Red
+    exit 1
+}
+
 if ($NoPush) {
     Say '  (push 하지 않았습니다 — docs 폴더만 갱신됨)' 'DarkGray'
     exit 0
 }
 
-# --- ④ 커밋 & push ----------------------------------------------------------
+# --- ⑤ 커밋 & push ----------------------------------------------------------
 & git -C $root add -A
 $msg = if ($Note) { "$version — $Note" } else { $version }
 & git -C $root commit -m $msg | Out-Null

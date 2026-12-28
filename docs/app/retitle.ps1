@@ -105,10 +105,12 @@ if ($LASTEXITCODE -ne 0) {
 
 Say ''
 Say '  ── 서버에 이미 올리셨다면 ────────────────' 'DarkCyan'
-Say '  아래 세 파일만 덮어쓰면 반영됩니다.' 'White'
+Say '  아래 다섯 파일만 덮어쓰면 반영됩니다.' 'White'
 Say '    · index.html' 'Gray'
 Say '    · manifest.json' 'Gray'
 Say '    · manifest.js' 'Gray'
+Say '    · viewer.css' 'Gray'
+Say '    · viewer.js' 'Gray'
 Say ''
 
 if (-not $NoPrompt) { Read-Host '  Enter를 누르면 닫힙니다' }

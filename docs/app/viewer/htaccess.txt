@@ -53,8 +53,9 @@ DirectoryIndex index.html
 
 # ---------------------------------------------------------------------------
 #  3. 캐시
-#     페이지 이미지는 한 번 올리면 절대 바뀌지 않으므로 길게 잡는다.
-#     반대로 html/json은 짧게 잡아야 다음 호로 교체했을 때 바로 반영된다.
+#     페이지 이미지는 길게 잡는다. 이북을 고쳐 다시 올리면 주소 끝의 ?v=… 값이
+#     바뀌므로, 방문자는 저장된 옛 그림 대신 새 그림을 받는다.
+#     그 값을 알려 주는 첫 화면(html)은 열 때마다 바뀌었는지 확인하게 한다.
 # ---------------------------------------------------------------------------
 <IfModule mod_expires.c>
   ExpiresActive On
@@ -72,7 +73,7 @@ DirectoryIndex index.html
 
   # 설정·색인 — 5분 (교체 시 빠르게 반영)
   ExpiresByType application/json     "access plus 5 minutes"
-  ExpiresByType text/html            "access plus 5 minutes"
+  ExpiresByType text/html            "access plus 0 seconds"
 </IfModule>
 
 <IfModule mod_headers.c>
@@ -81,8 +82,18 @@ DirectoryIndex index.html
     Header set Cache-Control "public, max-age=31536000, immutable"
   </FilesMatch>
 
-  <FilesMatch "\.(json|html)$">
+  # 공유 미리보기 그림은 주소에 ?v=가 붙지 않으므로 짧게
+  <FilesMatch "^share\.jpg$">
     Header set Cache-Control "public, max-age=300, must-revalidate"
+  </FilesMatch>
+
+  <FilesMatch "\.json$">
+    Header set Cache-Control "public, max-age=300, must-revalidate"
+  </FilesMatch>
+
+  # no-cache는 '저장하지 말라'가 아니라 '쓰기 전에 바뀌었는지 확인하라'는 뜻이다
+  <FilesMatch "\.html$">
+    Header set Cache-Control "no-cache"
   </FilesMatch>
 
   # 다른 사이트에서 iframe으로 퍼가는 것을 막고 싶다면 아래 주석을 해제하세요.

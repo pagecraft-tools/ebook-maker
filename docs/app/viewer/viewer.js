@@ -45,8 +45,14 @@ const imgCache = new Map();
 
 // 잠긴 이북은 비밀번호를 바꿔 다시 올려도 그림 주소가 같다. 브라우저에 1년 저장된
 // 옛 암호문을 새 열쇠로 풀려다 실패하지 않도록, 만들 때마다 바뀌는 값을 붙인다.
-const pageURL = (tier, p) =>
-  `./pages/${tier}/${p}.` + (lockKey ? "js?v=" + lockRev : M.format);
+// 잠기지 않은 이북도 같다. 고친 원고로 다시 올려도 주소가 그대로면 방문자는 1년 동안
+// 옛 그림을 본다. 쪽마다 그림 내용에서 뽑은 값(pdf2ebook.py stamp_versions)을 붙여,
+// 바뀐 쪽만 새로 받게 한다. 값이 없는 예전 이북은 전과 똑같이 동작한다.
+const pageURL = (tier, p) => {
+  if (lockKey) return `./pages/${tier}/${p}.js?v=${lockRev}`;
+  const v = M.pages && M.pages[p - 1] && M.pages[p - 1].v;
+  return `./pages/${tier}/${p}.${M.format}` + (v ? "?v=" + v : "");
+};
 
 /* 잠긴 이북 — 그림이 암호문이라 주소를 <img>에 바로 넣을 수 없다. 받아서 푼 뒤
    메모리 주소(blob:)로 보여 준다. 파일을 더블클릭해 열었을 때(file://)는 fetch가
@@ -873,13 +879,14 @@ function loadSearch() {
   const viaScript = new Promise((ok, fail) => {
     if (window.EBOOK_SEARCH) return ok(window.EBOOK_SEARCH);
     const s = document.createElement("script");
-    s.src = "./search.js" + (lockKey ? "?v=" + lockRev : "");
+    const v = lockKey ? lockRev : M.searchRev;
+    s.src = "./search.js" + (v ? "?v=" + v : "");
     s.onload = () => window.EBOOK_SEARCH ? ok(window.EBOOK_SEARCH) : fail();
     s.onerror = fail;
     document.head.appendChild(s);
   });
   searchLoading = viaScript
-    .catch(() => fetch("./search.json").then((r) => r.json()))
+    .catch(() => fetch("./search.json" + (M.searchRev ? "?v=" + M.searchRev : "")).then((r) => r.json()))
     .then((d) => lockKey ? unsealJSON("search", d.data) : d)
     .then((d) => { searchData = d; if ($("#search-input").value) runSearch(); })
     .catch(() => { $("#search-results").innerHTML =

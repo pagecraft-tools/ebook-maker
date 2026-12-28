@@ -1,6 +1,6 @@
 {
-    "version":  "2026.12.28-1",
-    "note":  "공유이미지(share.jpg) 자동 생성 — 제목·메인 그림이 가운데 오게 자름",
+    "version":  "2026.12.28-2",
+    "note":  "고친 이북을 다시 올리면 방문자에게 바로 새 그림이 보이도록 수정",
     "files":  [
                   {
                       "path":  "ebook-gui.ps1",
@@ -53,8 +53,8 @@
                   {
                       "path":  "pdf2ebook.py",
                       "url":  "pdf2ebook.py",
-                      "sha256":  "44fdb3a369ab853571f9dd1c39da43102e52a5c5c25230e2a3948ff549709462",
-                      "bytes":  66571
+                      "sha256":  "c35e6d778810b8017ed59c17448f3ca0d34c587072b43151589a4959aff5f66d",
+                      "bytes":  68350
                   },
                   {
                       "path":  "제목바꾸기.bat",
@@ -65,8 +65,8 @@
                   {
                       "path":  "retitle.ps1",
                       "url":  "retitle.ps1",
-                      "sha256":  "262b4ea0464455d37e70c495091122228635f65f7684e2dd277606b6e04804c5",
-                      "bytes":  4127
+                      "sha256":  "54d9ed0e735d98d553974a1e746bedc81ea78a32f51e448dfe22353d3325aac2",
+                      "bytes":  4191
                   },
                   {
                       "path":  "share_image.py",
@@ -101,8 +101,8 @@
                   {
                       "path":  "viewer/.htaccess",
                       "url":  "viewer/htaccess.txt",
-                      "sha256":  "c7395f1b2f69ed7658827f8e620ec745312badbf78a1f3c839c637942da554c1",
-                      "bytes":  4042
+                      "sha256":  "2402392d8982446d546126617bf1dcc81be7dde941f02a5a4cd17aea6efe1be6",
+                      "bytes":  4523
                   },
                   {
                       "path":  "viewer/index.html",
@@ -119,8 +119,8 @@
                   {
                       "path":  "viewer/viewer.js",
                       "url":  "viewer/viewer.js",
-                      "sha256":  "6368e0356b4f9f574607e0d480a0d34a2f36c3cb156a4a32a4c7f17aec2d1f52",
-                      "bytes":  48915
+                      "sha256":  "7b36803f5f4f1f70406391fe2fc385a9d5d967d698b712e51ec6729ffa0abb4d",
+                      "bytes":  49444
                   },
                   {
                       "path":  "viewer/web.config",

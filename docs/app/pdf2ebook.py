@@ -763,6 +763,39 @@ def clean_output(out_dir: Path) -> None:
               f"(예: {stubborn[0].name}). 해당 폴더를 연 창이 있으면 닫아 주세요.")
 
 
+def stamp_versions(out_dir: Path) -> None:
+    """쪽 그림과 검색 파일의 내용에서 뽑은 짧은 값을 manifest에 적는다.
+
+    뷰어가 이 값을 주소 끝(1.jpg?v=…)에 붙인다. 그림은 브라우저에 1년 저장되므로,
+    이것이 없으면 고친 이북을 같은 주소에 올려도 방문자는 옛 그림을 계속 본다.
+    시각이 아니라 내용으로 만들어, 바뀌지 않은 쪽은 저장된 그림을 그대로 쓴다.
+    그림 없이 뷰어 파일만 있는 폴더면 이미 적힌 값을 그대로 둔다.
+    """
+    import hashlib
+    mf = out_dir / "manifest.json"
+    try:
+        data = json.loads(mf.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    if "locked" in data or not data.get("pages"):
+        return          # 잠긴 이북은 만들 때마다 바뀌는 salt를 쓴다
+    fmt = data.get("format", "webp")
+    for no, page in enumerate(data["pages"], 1):
+        base = out_dir / "pages" / "base" / f"{no}.{fmt}"
+        if not base.exists():
+            continue
+        h = hashlib.sha1(base.read_bytes())
+        # 화질 설정만 바꿔 다시 만든 경우도 구별되게 다른 단계의 크기를 섞는다
+        for tier in ("thumb", "zoom", "deep"):
+            f = out_dir / "pages" / tier / f"{no}.{fmt}"
+            h.update(f"{tier}:{f.stat().st_size if f.exists() else 0};".encode())
+        page["v"] = h.hexdigest()[:8]
+    search = out_dir / "search.json"
+    if search.exists():
+        data["searchRev"] = hashlib.sha1(search.read_bytes()).hexdigest()[:8]
+    mf.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+
+
 def write_data_js(out_dir: Path) -> str:
     """manifest.json → manifest.js, search.json → search.js. manifest 해시를 돌려준다."""
     import hashlib
@@ -880,6 +913,7 @@ def copy_viewer(out_dir: Path, title: str | None = None,
     # 브라우저는 file://(더블클릭)에서 fetch를 막고, 일부 서버는 .json을 막거나
     # 모르는 형식으로 404를 낸다. .js는 둘 다 통과한다. json은 retitle·mail-html이
     # 읽으므로 원본으로 그대로 둔다.
+    stamp_versions(out_dir)
     js_hash = write_data_js(out_dir)
 
     digest = hashlib.sha1()
@@ -973,10 +1007,9 @@ def build(args: argparse.Namespace) -> int:
         extra = ("" if had_share or not (out_dir / share_image.SHARE_NAME).exists()
                  else "\n  공유 그림 share.jpg도 새로 만들었으니 함께 올려 주세요.")
         print(f"✓ 뷰어 파일만 갱신했습니다 (버전 {version}) → {out_dir}")
-        if changed_title:
-            print("  index.html · manifest.json · manifest.js 세 파일을 서버에 덮어쓰세요." + extra)
-        else:
-            print("  index.html · viewer.css · viewer.js · manifest.js · manifest.json 다섯 파일을 서버에 덮어쓰세요." + extra)
+        # 제목만 바꿔도 뷰어가 새 버전으로 갈릴 수 있다. 세 파일만 올리면 서버의 옛
+        # viewer.js가 새 버전 이름으로 저장돼 버리므로 늘 다섯 개를 함께 올리게 한다.
+        print("  index.html · viewer.css · viewer.js · manifest.js · manifest.json 다섯 파일을 서버에 덮어쓰세요." + extra)
         return 0
 
     pdf_path = Path(args.pdf).resolve()
