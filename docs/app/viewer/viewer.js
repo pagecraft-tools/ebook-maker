@@ -726,6 +726,71 @@ function buildBookmarks() {
   }
 }
 
+/* ------------------------------------------------------------ 쪽 링크 공유 */
+
+/** p쪽이 바로 열리는 주소. 만들 수 없으면 null.
+ *  내 PC에서 더블클릭해 연 file:// 주소는 남이 못 여니 «올릴 주소»로 대신한다. */
+function pageLink(p) {
+  const base = /^https?:$/.test(location.protocol)
+    ? location.href
+    : (window.EBOOK_MANIFEST || M).siteUrl || M.siteUrl;
+  return base ? base.split("#")[0] + "#p=" + p : null;
+}
+
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch {}
+  // http:// 주소에서는 위 기능이 막혀 있어 예전 방식으로 한 번 더 해 본다
+  const back = document.activeElement;
+  const t = document.createElement("textarea");
+  t.value = text;
+  t.readOnly = true;
+  t.style.cssText = "position:fixed;top:0;left:0;opacity:0;font-size:16px";
+  document.body.appendChild(t);
+  t.select();
+  let ok = false;
+  try { ok = document.execCommand("copy"); } catch {}
+  t.remove();
+  back?.focus?.({ preventScroll: true });
+  return ok;
+}
+
+/** 휴대폰·태블릿은 기기의 공유 창(카카오톡·문자 등)을 띄우고, PC는 주소를 복사한다. */
+async function sharePage(p) {
+  closeShareMenu();
+  const url = pageLink(p);
+  if (!url) { toast("서버에 올린 뒤에 공유할 수 있습니다"); return; }
+  if (navigator.share && matchMedia("(pointer: coarse)").matches) {
+    try { await navigator.share({ title: `${M.title} ${p}쪽`, url }); return; }
+    catch (err) { if (err.name === "AbortError") return; }   // 사용자가 공유 창을 닫음
+  }
+  if (await copyText(url)) toast(`${p}쪽 링크를 복사했습니다`);
+  else window.prompt("아래 주소를 복사해 주세요", url);
+}
+
+const closeShareMenu = () => {
+  $("#share-menu").hidden = true;
+  $("#btn-share").setAttribute("aria-expanded", "false");
+};
+
+/** 한 쪽만 보이면 바로 공유하고, 두 쪽이 펼쳐져 있으면 어느 쪽인지 고르게 한다. */
+function onShare() {
+  const menu = $("#share-menu");
+  if (!menu.hidden) { closeShareMenu(); return; }
+  stopPlaying();                       // 고르는 사이에 쪽이 넘어가지 않게
+  const pages = (spreads[cur] || []).filter(Boolean);
+  if (pages.length < 2) { sharePage(pages[0] || 1); return; }
+  menu.innerHTML = "";
+  for (const p of pages) {
+    const b = document.createElement("button");
+    b.textContent = `${p}쪽 링크 공유`;
+    b.onclick = () => sharePage(p);
+    menu.appendChild(b);
+  }
+  menu.hidden = false;
+  $("#btn-share").setAttribute("aria-expanded", "true");
+  menu.firstChild.focus();
+}
+
 /* -------------------------------------------------------------------- 인쇄 */
 
 /** 지금 펼쳐진 쪽을 인쇄한다.
@@ -767,6 +832,7 @@ function setNavDisabled(force) {
 }
 
 function syncUI() {
+  closeShareMenu();      // 쪽이 바뀌면 메뉴에 적힌 쪽 번호가 맞지 않는다
   const s = spreads[cur] || [null, 1];
   const shown = [s[0], s[1]].filter(Boolean);
   pageInput.value = shown.join("–");
@@ -967,6 +1033,10 @@ function bindEvents() {
 
   $("#btn-play").onclick = togglePlay;
   $("#btn-bookmark").onclick = toggleBookmark;
+  $("#btn-share").onclick = onShare;
+  addEventListener("pointerdown", (e) => {
+    if (!e.target.closest(".share")) closeShareMenu();
+  }, true);
   $("#btn-print").onclick = printSpread;
   // 인쇄가 끝나면 큰 이미지를 붙들고 있을 이유가 없다
   addEventListener("afterprint", () => { $("#printarea").innerHTML = ""; });
@@ -1023,6 +1093,13 @@ function bindEvents() {
       if (e.key === "Escape") { e.target.blur(); closePanels(); }
       return;
     }
+    if (e.key === "Escape" && !$("#share-menu").hidden) {
+      closeShareMenu();
+      $("#btn-share").focus();
+      return;
+    }
+    // Ctrl+L(주소창)·Cmd+L은 브라우저에 맡긴다
+    if (/^[lLㅣ]$/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) { onShare(); return; }
     switch (e.key) {
       case "ArrowRight": case "PageDown": case " ": e.preventDefault(); stopPlaying(); next(); break;
       case "ArrowLeft":  case "PageUp":            e.preventDefault(); stopPlaying(); prev(); break;

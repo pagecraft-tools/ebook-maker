@@ -110,6 +110,34 @@ html, body {
 #btn-bookmark.on { color: var(--accent); }
 #btn-bookmark.on svg { fill: currentColor; }
 
+/* 쪽 링크 공유: 두 쪽이 펼쳐져 있을 때 어느 쪽인지 고르는 작은 메뉴 */
+.share { position: relative; flex: none; }
+#share-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--bg-soft);
+  box-shadow: 0 8px 24px rgba(0,0,0,.45);
+}
+#share-menu[hidden] { display: none; }
+#share-menu button {
+  display: block;
+  width: 100%;
+  padding: 8px 14px;
+  border: 0; border-radius: 6px;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+#share-menu button:hover, #share-menu button:focus-visible { background: #2e323a; outline: none; }
+
 #zoom-level {
   min-width: 46px;
   height: 28px;
@@ -316,6 +344,7 @@ html, body {
 
 #slider {
   flex: 1;
+  width: 0;             /* 없으면 좁은 폰(360px 이하)에서 화면 전체가 옆으로 넘친다 */
   height: 4px;
   margin: 0 6px;
   appearance: none;
@@ -597,11 +626,12 @@ html, body {
 @media (max-width: 560px) {
   #zoom-level { display: none; }
   #thumb-grid { grid-template-columns: 1fr 1fr 1fr; }
-  /* 버튼이 아홉 개라 좁은 폰에서는 조금 줄여야 한 줄에 들어간다 */
+  /* 버튼이 열 개라 좁은 폰에서는 조금 줄여야 한 줄에 들어간다 */
   #bar { padding: 0 6px; gap: 4px; }
   .tool { width: 32px; height: 32px; }
   .tool svg { width: 18px; height: 18px; }
 }
+@media (max-width: 359px) { .tool { width: 28px; } }
 
 /* ----------------------------------------------------------------- 인쇄 */
 

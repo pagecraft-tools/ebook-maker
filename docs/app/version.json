@@ -1,6 +1,6 @@
 {
-    "version":  "2026.12.28-2",
-    "note":  "고친 이북을 다시 올리면 방문자에게 바로 새 그림이 보이도록 수정",
+    "version":  "2026.12.28-3",
+    "note":  "지금 보는 쪽의 링크를 공유하는 버튼 추가, 좁은 휴대폰에서 화면이 옆으로 넘치던 문제 수정",
     "files":  [
                   {
                       "path":  "ebook-gui.ps1",
@@ -107,20 +107,20 @@
                   {
                       "path":  "viewer/index.html",
                       "url":  "viewer/index.html",
-                      "sha256":  "e9879b54b5cd97b2f791755471fbafac6af0476a2c531b496b94e16f9db08c41",
-                      "bytes":  6266
+                      "sha256":  "ad4f99d753a7bb1c3aea46eb8655321b0a06e888b46485b201351432aea09526",
+                      "bytes":  6656
                   },
                   {
                       "path":  "viewer/viewer.css",
                       "url":  "viewer/viewer.css",
-                      "sha256":  "865cc04752a08ecff57ea7e1a068a0b92cb76674707774708512cf7f588133da",
-                      "bytes":  18916
+                      "sha256":  "6f8d625c3498265f6140baa8327cdded5ea93ce60f5483aec35e0e0bf712ab07",
+                      "bytes":  19827
                   },
                   {
                       "path":  "viewer/viewer.js",
                       "url":  "viewer/viewer.js",
-                      "sha256":  "7b36803f5f4f1f70406391fe2fc385a9d5d967d698b712e51ec6729ffa0abb4d",
-                      "bytes":  49444
+                      "sha256":  "1cc5f419a5e85c2520aa4bf5cf970ccbe3d5f65fe17e69fcefa6a8e1ff487a6e",
+                      "bytes":  52592
                   },
                   {
                       "path":  "viewer/web.config",
