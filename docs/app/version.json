@@ -1,12 +1,18 @@
 {
-    "version":  "2026.12.28-4",
-    "note":  "두 쪽이 한 장으로 붙은 양면 원고를 한 쪽씩 나누는 선택 추가(낱장 표지는 그대로)",
+    "version":  "2026.12.29-1",
+    "note":  "화면을 탭으로 정리, 책장 만들기, 시작 로고, 쪽 메모, 배경음악·읽어주기·넘김 소리, 쪽 위 링크·영상 넣기 추가",
     "files":  [
                   {
                       "path":  "ebook-gui.ps1",
                       "url":  "ebook-gui.ps1",
-                      "sha256":  "f6a1fb211fc8f11bae179ee7108009803dc9740cf735c0bb274ea0a3dbaef0b0",
-                      "bytes":  46836
+                      "sha256":  "3cc8da542c60b5c24e8df351ca4e4b2d98f21b0d0cd30272b9b8af7a854c60c5",
+                      "bytes":  64714
+                  },
+                  {
+                      "path":  "hotspot-gui.ps1",
+                      "url":  "hotspot-gui.ps1",
+                      "sha256":  "2bb81ebe22c48ecf7db93615af7cbfa29ae54a5430f321ecf34e067894cacb25",
+                      "bytes":  16058
                   },
                   {
                       "path":  "icon.ico",
@@ -23,14 +29,20 @@
                   {
                       "path":  "lockbook.py",
                       "url":  "lockbook.py",
-                      "sha256":  "5aa69adebfb553f68160396725b66f1693af71605200670dc3baa426495fb8e8",
-                      "bytes":  5396
+                      "sha256":  "a065770e281ba1d80e482ad3d06f9047f7acaba487ef22779bf722a23bc3e6b1",
+                      "bytes":  6905
                   },
                   {
                       "path":  "mail-html.py",
                       "url":  "mail-html.py",
                       "sha256":  "4524d4504f0fc2b500fde84f274d9efc079560e9ee90e32d8408878aa3430e91",
                       "bytes":  10637
+                  },
+                  {
+                      "path":  "make_shelf.py",
+                      "url":  "make_shelf.py",
+                      "sha256":  "77221f393061ab3eba573acef0f75404c5f41d81f302037f7e5bd2885ecc8582",
+                      "bytes":  19154
                   },
                   {
                       "path":  "이북만들기.bat",
@@ -53,8 +65,8 @@
                   {
                       "path":  "pdf2ebook.py",
                       "url":  "pdf2ebook.py",
-                      "sha256":  "a3977f9ec9209cafcb9941e1180e70f7dc40827fb9fd5e8399d988d94b99bc51",
-                      "bytes":  71287
+                      "sha256":  "5ae2350a63d6d78b12027fb94fdf7d4e209aadf8462505cc9814c68c1294efe4",
+                      "bytes":  94960
                   },
                   {
                       "path":  "제목바꾸기.bat",
@@ -75,6 +87,12 @@
                       "bytes":  4391
                   },
                   {
+                      "path":  "shelf-gui.ps1",
+                      "url":  "shelf-gui.ps1",
+                      "sha256":  "72e65a98366236c1f0522a19c2e8233d95c1c9b5056833a49dba663c7f8e873e",
+                      "bytes":  18301
+                  },
+                  {
                       "path":  "이북만들기(버튼).vbs",
                       "url":  "start.vbs",
                       "sha256":  "12dae0e483137ed30075c022240ce57cc191719f6c1a832c64ce23a9ebd3e317",
@@ -93,6 +111,12 @@
                       "bytes":  6056
                   },
                   {
+                      "path":  "video-thumb.ps1",
+                      "url":  "video-thumb.ps1",
+                      "sha256":  "08604f42333d4b22d38a240c0c858c0e8cdf604676e4cd96169abc1d987920f1",
+                      "bytes":  1513
+                  },
+                  {
                       "path":  "viewer/배포요청서_템플릿.md",
                       "url":  "viewer/deploy-note.md",
                       "sha256":  "fbdf3e807b6c483246b8a82679d12a60dd524af590c6cbb2c0e00b6a0f16487a",
@@ -101,32 +125,32 @@
                   {
                       "path":  "viewer/.htaccess",
                       "url":  "viewer/htaccess.txt",
-                      "sha256":  "2402392d8982446d546126617bf1dcc81be7dde941f02a5a4cd17aea6efe1be6",
-                      "bytes":  4523
+                      "sha256":  "1f2aa647864587947b8850aaec2522b2f40626b7c252a0f203946455efbcce11",
+                      "bytes":  4707
                   },
                   {
                       "path":  "viewer/index.html",
                       "url":  "viewer/index.html",
-                      "sha256":  "ad4f99d753a7bb1c3aea46eb8655321b0a06e888b46485b201351432aea09526",
-                      "bytes":  6656
+                      "sha256":  "5cacd7313dc5a8103055a4bf80406db5f048c88b66a5b06c1728efd0c3925a05",
+                      "bytes":  8268
                   },
                   {
                       "path":  "viewer/viewer.css",
                       "url":  "viewer/viewer.css",
-                      "sha256":  "6f8d625c3498265f6140baa8327cdded5ea93ce60f5483aec35e0e0bf712ab07",
-                      "bytes":  19827
+                      "sha256":  "cf30ed1d37adde32b809c4f74b08c3bb9a0bf6547bcd5c1634b73b70708ebb95",
+                      "bytes":  25874
                   },
                   {
                       "path":  "viewer/viewer.js",
                       "url":  "viewer/viewer.js",
-                      "sha256":  "1cc5f419a5e85c2520aa4bf5cf970ccbe3d5f65fe17e69fcefa6a8e1ff487a6e",
-                      "bytes":  52592
+                      "sha256":  "164bee205a722274b571b3b94a903d41c98db273ec6682a57f3404c829ae50e5",
+                      "bytes":  85378
                   },
                   {
                       "path":  "viewer/web.config",
                       "url":  "viewer/web.config",
-                      "sha256":  "21752b5078720e486678d22701d5ccab6f83fd28f2a37b70c391ccabd6c36969",
-                      "bytes":  2201
+                      "sha256":  "7b98a8afb8078bc48feb2156241009f04c26b958fbe6b341cfac3a45cb704b82",
+                      "bytes":  2678
                   }
               ]
 }

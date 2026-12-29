@@ -51,8 +51,22 @@ def _check(status: int, what: str) -> None:
         raise OSError(f"암호화 실패: {what} (0x{status & 0xFFFFFFFF:08X})")
 
 
+class WrongPassword(ValueError):
+    """인증값이 맞지 않는다. 비밀번호가 틀렸거나 파일이 바뀐 것이다."""
+
+
 def aes_gcm_encrypt(key: bytes, iv: bytes, data: bytes, aad: bytes = b"") -> bytes:
     """암호문 뒤에 16바이트 인증값을 붙여 돌려준다 (브라우저 WebCrypto와 같은 배치)."""
+    return _aes_gcm(key, iv, data, aad, None)
+
+
+def aes_gcm_decrypt(key: bytes, iv: bytes, data: bytes, aad: bytes = b"") -> bytes:
+    """aes_gcm_encrypt가 만든 것을 되돌린다. 키가 다르면 WrongPassword."""
+    return _aes_gcm(key, iv, data[:-16], aad, data[-16:])
+
+
+def _aes_gcm(key: bytes, iv: bytes, data: bytes, aad: bytes, given: bytes | None) -> bytes:
+    """given(인증값)이 있으면 풀고, 없으면 잠근다."""
     if sys.platform != "win32":
         raise OSError("비밀번호 잠금은 윈도우에서만 만들 수 있습니다.")
     dll = ctypes.WinDLL("bcrypt")
@@ -60,7 +74,8 @@ def aes_gcm_encrypt(key: bytes, iv: bytes, data: bytes, aad: bytes = b"") -> byt
     dll.BCryptOpenAlgorithmProvider.argtypes = [vp, ctypes.c_wchar_p, ctypes.c_wchar_p, ul]
     dll.BCryptSetProperty.argtypes = [vp, ctypes.c_wchar_p, vp, ul, ul]
     dll.BCryptGenerateSymmetricKey.argtypes = [vp, vp, vp, ul, vp, ul, ul]
-    dll.BCryptEncrypt.argtypes = [vp, vp, ul, vp, vp, ul, vp, ul, vp, ul]
+    work = dll.BCryptEncrypt if given is None else dll.BCryptDecrypt
+    work.argtypes = [vp, vp, ul, vp, vp, ul, vp, ul, vp, ul]
     dll.BCryptDestroyKey.argtypes = [vp]
     dll.BCryptCloseAlgorithmProvider.argtypes = [vp, ul]
 
@@ -73,7 +88,7 @@ def aes_gcm_encrypt(key: bytes, iv: bytes, data: bytes, aad: bytes = b"") -> byt
                                               key, len(key), 0), "키 만들기")
         nonce = ctypes.create_string_buffer(iv, len(iv))
         auth = ctypes.create_string_buffer(aad, max(1, len(aad)))
-        tag = ctypes.create_string_buffer(16)
+        tag = ctypes.create_string_buffer(given or b"", 16)
         info = _AuthInfo()
         info.cbSize, info.dwInfoVersion = ctypes.sizeof(_AuthInfo), 1
         info.pbNonce, info.cbNonce = ctypes.addressof(nonce), len(iv)
@@ -82,9 +97,12 @@ def aes_gcm_encrypt(key: bytes, iv: bytes, data: bytes, aad: bytes = b"") -> byt
         info.pbTag, info.cbTag = ctypes.addressof(tag), 16
         out = ctypes.create_string_buffer(max(1, len(data)))
         n = ul()
-        _check(dll.BCryptEncrypt(hkey, data, len(data), ctypes.byref(info), None, 0,
-                                 out, len(data), ctypes.byref(n), 0), "암호화")
-        return out.raw[:n.value] + tag.raw
+        status = work(hkey, data, len(data), ctypes.byref(info), None, 0,
+                      out, len(data), ctypes.byref(n), 0)
+        if given is not None and status & 0xFFFFFFFF == 0xC000A002:     # STATUS_AUTH_TAG_MISMATCH
+            raise WrongPassword("비밀번호가 맞지 않습니다.")
+        _check(status, "암호화" if given is None else "풀기")
+        return out.raw[:n.value] + (tag.raw if given is None else b"")
     finally:
         if hkey:
             dll.BCryptDestroyKey(hkey)
@@ -97,17 +115,31 @@ def seal(key: bytes, name: str, data: bytes) -> bytes:
     return iv + aes_gcm_encrypt(key, iv, data, name.encode("utf-8"))
 
 
+def seal_bytes(key: bytes, name: str, data: bytes, dst: Path) -> None:
+    text = base64.b64encode(seal(key, name, data)).decode("ascii")
+    dst.write_text(f'EBOOK_PAGE("{name}","{text}");', encoding="ascii")
+
+
 def seal_file(key: bytes, name: str, path: Path) -> int:
     """그림을 암호화해 같은 이름의 .js로 바꿔 놓는다. 원본 그림은 지운다.
 
     브라우저는 더블클릭으로 연 페이지(file://)에서 다른 파일을 fetch로 읽지 못하게
     막지만 <script>는 허용한다. 그래서 용량이 조금 늘어도 글자로 바꿔 .js에 담는다.
     """
-    text = base64.b64encode(seal(key, name, path.read_bytes())).decode("ascii")
     dst = path.with_suffix(".js")
-    dst.write_text(f'EBOOK_PAGE("{name}","{text}");', encoding="ascii")
+    seal_bytes(key, name, path.read_bytes(), dst)
     path.unlink()
     return dst.stat().st_size
+
+
+def open_file(key: bytes, name: str, path: Path) -> bytes:
+    """seal_file로 잠근 그림 한 장을 풀어 돌려준다. 파일은 그대로 둔다."""
+    head, tail = f'EBOOK_PAGE("{name}","', '");'
+    text = path.read_text(encoding="ascii").strip()
+    if not (text.startswith(head) and text.endswith(tail)):
+        raise OSError(f"잠긴 그림 파일이 아닙니다: {path.name}")
+    raw = base64.b64decode(text[len(head):-len(tail)])
+    return aes_gcm_decrypt(key, raw[:12], raw[12:], name.encode("utf-8"))
 
 
 def seal_json(key: bytes, name: str, obj) -> str:

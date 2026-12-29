@@ -23,6 +23,9 @@
   <!-- 상단 바 -->
   <header id="bar">
     <div class="bar-left">
+      <!-- 책장에서 연 이북에서만 보인다 (viewer.js shelfAddress) -->
+      <a class="tool" id="btn-shelf" title="책장으로 돌아가기" aria-label="책장으로 돌아가기" hidden>
+        <svg viewBox="0 0 24 24"><path d="M3 20h18M5 17V5h4v12zM9 17V7h4v10zM14.2 7.6l3.4-.9 2.6 9.6-3.4.9z"/></svg></a>
       <button class="tool" data-panel="toc"    title="목차 (C)"   aria-label="목차">
         <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg></button>
       <button class="tool" data-panel="thumbs" title="쪽 미리보기 (T)" aria-label="쪽 미리보기">
@@ -47,6 +50,14 @@
         <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="1"/><path d="M12 4v16"/></svg></button>
       <button class="tool" id="btn-bookmark" title="북마크 (B)" aria-label="북마크" aria-pressed="false">
         <svg viewBox="0 0 24 24"><path d="M6 4h12v16l-6-4-6 4z"/></svg></button>
+      <button class="tool" id="btn-memo" data-panel="memo" title="메모 (M)" aria-label="메모">
+        <svg viewBox="0 0 24 24"><path d="M5 4h14v10l-6 6H5zM13 20v-6h6M8.5 8.5h7M8.5 12h4"/></svg></button>
+      <!-- 소리를 넣은 이북에서만 보인다 (viewer.js setupSound) -->
+      <div class="sound" id="sound" hidden>
+        <button class="tool" id="btn-sound" title="소리 (A)" aria-label="소리" aria-expanded="false">
+          <svg viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9.2a4 4 0 0 1 0 5.6M18 6.6a7.6 7.6 0 0 1 0 10.8"/></svg></button>
+        <div id="sound-menu" role="group" aria-label="소리" hidden></div>
+      </div>
       <div class="share">
         <button class="tool" id="btn-share" title="이 쪽 링크 공유 (L)" aria-label="이 쪽 링크 공유">
           <svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="2.6"/><circle cx="6" cy="12" r="2.6"/><circle cx="18" cy="19" r="2.6"/><path d="M8.3 10.7l7.4-4.4M8.3 13.3l7.4 4.4"/></svg></button>
@@ -90,9 +101,23 @@
     <div class="panel-head"><h2>목차</h2><button class="close" aria-label="닫기">✕</button></div>
     <div class="panel-body">
       <h3 class="sec">북마크</h3>
-      <ul id="bm-list"></ul>
+      <ul id="bm-list" class="mark-list"></ul>
       <h3 class="sec">목차</h3>
       <ol id="toc-list"></ol>
+    </div>
+  </aside>
+
+  <!-- 패널: 메모 -->
+  <aside class="panel" id="panel-memo" hidden>
+    <div class="panel-head"><h2>메모</h2><button class="close" aria-label="닫기">✕</button></div>
+    <div class="memo-box">
+      <div id="memo-pages"></div>
+      <textarea id="memo-text" placeholder="이 쪽에 메모를 적어 보세요."></textarea>
+      <p>적는 대로 저장됩니다. 지금 쓰는 기기의 이 브라우저에서만 보입니다.</p>
+    </div>
+    <div class="panel-body">
+      <h3 class="sec">메모한 쪽</h3>
+      <ul id="memo-list" class="mark-list"></ul>
     </div>
   </aside>
 

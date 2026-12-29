@@ -27,6 +27,7 @@ import io
 import json
 import re
 import shutil
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -881,6 +882,433 @@ def is_locked(out_dir: Path) -> bool:
         return False
 
 
+def logo_background(img: "Image.Image") -> str:
+    """로고 뒤에 깔 색을 고른다.
+
+    불투명한 그림은 그 바탕색을 이어 쓰고, 투명한 로고는 흰 배경에 둔다.
+    흰 글자가 많은 로고는 흰 배경에서 안 보이므로 어두운 배경으로 바꾼다.
+    """
+    w, h = img.size
+    if img.getchannel("A").getextrema()[0] == 255:
+        c = [img.getpixel(p) for p in ((0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1))]
+        if all(max(p[i] for p in c) - min(p[i] for p in c) <= 12 for i in range(3)):
+            return "#%02x%02x%02x" % c[0][:3]
+        return "#ffffff"
+    small = img.copy()
+    small.thumbnail((200, 200))
+    px = small.tobytes()
+    seen = [px[i:i + 3] for i in range(0, len(px), 4) if px[i + 3] > 128]
+    if seen and sum(min(c) > 225 for c in seen) / len(seen) > 0.3:
+        return "#17191d"
+    return "#ffffff"
+
+
+def clean_svg(data: bytes) -> bytes:
+    """SVG에서 그림만 남기고 크기를 맞춘다. SVG가 아니면 ValueError.
+
+    일러스트레이터 등은 작업 파일 경로나 만든 사람 이름을 함께 적어 두므로, 그림이
+    아닌 것(메타데이터·주석·프로그램 전용 값)은 걷어 낸다. 크기가 안 적혔거나 아이콘처럼
+    작게 적힌 SVG도 화면에서 제 크기로 보이도록 긴 변을 1200으로 맞춘다.
+    """
+    import xml.etree.ElementTree as ET
+    svg, xlink = "http://www.w3.org/2000/svg", "http://www.w3.org/1999/xlink"
+    xml = "http://www.w3.org/XML/1998/namespace"
+    ET.register_namespace("", svg)
+    ET.register_namespace("xlink", xlink)
+    try:
+        root = ET.fromstring(data)
+    except ET.ParseError as e:
+        raise ValueError(str(e))
+    if root.tag != f"{{{svg}}}svg":
+        raise ValueError("svg가 아닙니다")
+
+    for el in list(root.iter()):
+        for kid in list(el):
+            name = kid.tag.rpartition("}")
+            if name[0] != "{" + svg or name[2] in ("metadata", "script"):
+                el.remove(kid)
+        for k in list(el.attrib):
+            if k.startswith("{") and not k.startswith((f"{{{xlink}}}", f"{{{xml}}}")):
+                del el.attrib[k]
+
+    box = [float(v) for v in re.findall(r"-?[\d.]+(?:e-?\d+)?", root.get("viewBox", ""))]
+    if len(box) != 4 or box[2] <= 0 or box[3] <= 0:
+        size = [re.match(r"\s*([\d.]+)\s*(?:px|pt|mm|cm|in)?\s*$", root.get(k, ""))
+                for k in ("width", "height")]
+        if not all(size) or not all(float(m[1]) for m in size):
+            raise ValueError("크기를 알 수 없습니다")
+        box = [0, 0] + [float(m[1]) for m in size]
+        root.set("viewBox", " ".join(f"{v:g}" for v in box))
+    k = 1200 / max(box[2:])
+    root.set("width", f"{box[2] * k:.0f}")
+    root.set("height", f"{box[3] * k:.0f}")
+    return ET.tostring(root, encoding="utf-8")
+
+
+def draw_svg(data: bytes) -> "Image.Image":
+    """배경색을 고르려고 SVG를 작게 그려 본다. 이북에 들어가는 그림은 아니다.
+
+    일러스트레이터는 색을 <style>의 .st0 {fill:#fff} 꼴로 따로 적는데 MuPDF는 이것을
+    읽지 않아 전부 검게 그린다. 그러면 흰 로고를 못 알아보므로 색을 도형에 옮겨 적는다.
+    """
+    import xml.etree.ElementTree as ET
+    root = ET.fromstring(data)
+    rules: dict[str, dict] = {}
+    for el in root.iter("{http://www.w3.org/2000/svg}style"):
+        css = re.sub(r"/\*.*?\*/", "", el.text or "", flags=re.S)
+        for names, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css):
+            props = dict(re.findall(r"([\w-]+)\s*:\s*([^;]+)", body))
+            for n in re.findall(r"\.([\w-]+)\s*(?:,|$)", names.strip()):
+                rules.setdefault(n, {}).update(props)
+    for el in root.iter():
+        props = {}
+        for n in el.get("class", "").split():
+            props.update(rules.get(n, {}))
+        props.update(re.findall(r"([\w-]+)\s*:\s*([^;]+)", el.get("style", "")))
+        for k, v in props.items():
+            el.set(k, v.strip())
+    with fitz.open(stream=ET.tostring(root, encoding="utf-8"), filetype="svg") as doc:
+        pix = doc[0].get_pixmap(matrix=fitz.Matrix(.4, .4), alpha=True)
+    return Image.frombytes("RGBa", (pix.width, pix.height), pix.samples).convert("RGBA")
+
+
+def load_logo(path: str) -> dict:
+    """시작 로고를 읽어 manifest에 적을 값으로 돌려준다.
+
+    그림을 따로 두지 않고 manifest 안에 통째로 넣는다. 그래야 잠긴 이북에서 로고도 함께
+    암호화되고, .svg를 모르는 서버에서도 보인다.
+    """
+    import base64
+    import hashlib
+    from PIL import ImageOps
+    name = Path(path).name
+    try:
+        if Path(path).suffix.lower() == ".svg":
+            data, mime = clean_svg(Path(path).read_bytes()), "image/svg+xml"
+            try:
+                bg = logo_background(draw_svg(data))
+            except Exception:
+                bg = "#ffffff"
+        else:
+            with Image.open(path) as src:
+                img = ImageOps.exif_transpose(src).convert("RGBA")
+            box = img.getchannel("A").getbbox()
+            if not box:
+                raise ValueError("비어 있는 그림")
+            img = img.crop(box)         # 둘레의 투명한 여백 때문에 작아 보이지 않게
+            img.thumbnail((900, 900), Image.LANCZOS)
+            bg = logo_background(img)
+            buf = io.BytesIO()
+            img.save(buf, "PNG", optimize=True)
+            data, mime = buf.getvalue(), "image/png"
+    except Exception as e:
+        sys.exit(f"로고 그림을 쓸 수 없습니다. SVG·PNG·JPG 파일인지 확인해 주세요: {name} ({e})")
+    return {"v": hashlib.sha1(data + bg.encode()).hexdigest()[:8], "bg": bg,
+            "src": f"data:{mime};base64," + base64.b64encode(data).decode("ascii")}
+
+
+# --------------------------------------------------------------------------- #
+# 소리 (배경음악 · 넘김 소리 · 읽어주기)
+# --------------------------------------------------------------------------- #
+
+AUDIO_EXT = (".mp3", ".m4a", ".wav")
+
+
+def scrub_mp4(data: bytes) -> bytes:
+    """MP4·M4A에 딸린 정보(찍은 곳·기기·만든 사람)를 지운다."""
+    out = bytearray(data)
+
+    def scrub(at: int, end: int) -> None:
+        # 크기를 바꾸면 소리의 위치 기록이 어긋나므로, 자리는 두고 내용만 0으로 지운다
+        while at + 8 <= end:
+            size, head = int.from_bytes(out[at:at + 4], "big"), 8
+            if size == 1:
+                size, head = int.from_bytes(out[at + 8:at + 16], "big"), 16
+            size = size or end - at
+            if size < head or at + size > end:
+                return
+            kind = bytes(out[at + 4:at + 8])
+            if kind in (b"udta", b"meta", b"uuid"):
+                out[at + 4:at + 8] = b"free"
+                out[at + head:at + size] = bytes(size - head)
+            elif kind in (b"moov", b"trak"):
+                scrub(at + head, at + size)
+            at += size
+
+    scrub(0, len(out))
+    return bytes(out)
+
+
+def clean_audio(path: Path) -> bytes:
+    """소리만 남기고 파일에 딸린 정보(제목·만든 사람·녹음한 곳·앨범 그림)를 지운다."""
+    data = path.read_bytes()
+    ext = path.suffix.lower()
+    if ext == ".mp3":
+        while data[:3] == b"ID3" and len(data) > 10:
+            size = (data[6] << 21) | (data[7] << 14) | (data[8] << 7) | data[9]
+            data = data[10 + size + (10 if data[5] & 0x10 else 0):]
+        if data[-128:-125] == b"TAG":
+            data = data[:-128]
+        data = data.lstrip(b"\0")
+        if len(data) < 4 or data[0] != 0xFF or data[1] & 0xE0 != 0xE0:
+            raise ValueError("MP3가 아닙니다")
+        return data
+    if ext == ".wav":
+        if data[:4] != b"RIFF" or data[8:12] != b"WAVE":
+            raise ValueError("WAV가 아닙니다")
+        body, at = b"", 12
+        while at + 8 <= len(data):
+            size = int.from_bytes(data[at + 4:at + 8], "little")
+            if data[at:at + 4] in (b"fmt ", b"fact", b"data"):
+                part = data[at + 8:at + 8 + size]
+                body += data[at:at + 4] + len(part).to_bytes(4, "little") + part + b"\0" * (len(part) % 2)
+            at += 8 + size + size % 2
+        return b"RIFF" + (4 + len(body)).to_bytes(4, "little") + b"WAVE" + body
+    if data[4:8] != b"ftyp":
+        raise ValueError("M4A가 아닙니다")
+    at = data.find(b"stsd")
+    if at > 0 and b"alac" in data[at:at + 200]:
+        raise ValueError("브라우저에서 안 나오는 무손실 형식입니다. MP3로 바꿔 주세요")
+    return scrub_mp4(data)
+
+
+# --------------------------------------------------------------------------- #
+# 쪽 위에 넣는 링크 · 영상
+# --------------------------------------------------------------------------- #
+
+_YOUTUBE = re.compile(r"(?:youtu\.be/|youtube(?:-nocookie)?\.com/(?:watch\?(?:[^#]*&)?v=|(shorts)/|embed/|live/))"
+                      r"([\w-]{11})(?![\w-])", re.I)
+LOCKED_VIDEO_MAX = 80 << 20         # 잠긴 이북의 영상은 통째로 받아 풀어야 해서 크면 폰이 버티지 못한다
+
+
+def load_hotspots(path: str, n_pages: int, locked: bool) -> tuple[list[tuple[int, dict]], dict[str, bytes]]:
+    """제조기에서 그린 자리를 읽어 (쪽, 링크) 목록과 넣을 영상 파일을 돌려준다.
+
+    형식: [{"page": 3, "box": [x0, y0, x1, y1], "kind": "link"|"video", "to": "…"}, …]
+    video에 "thumb": false를 주면 썸네일 없이 재생 버튼만 얹는다.
+    link의 to는 웹 주소나 이 책의 쪽 번호, video의 to는 유튜브 주소나 MP4 파일 경로다.
+    """
+    spots, media, seen = [], {}, {}
+    for h in json.loads(Path(path).read_text(encoding="utf-8-sig")):
+        page, to = int(h["page"]), str(h["to"]).strip()
+        if not 1 <= page <= n_pages:
+            sys.exit(f"이 책은 {n_pages}쪽인데 {page}쪽에 링크·영상이 있습니다.")
+        item = {"box": [_n01(float(v)) for v in h["box"]]}
+        if h["kind"] == "link":
+            if to.isdigit():
+                if not 1 <= int(to) <= n_pages:
+                    sys.exit(f"{page}쪽 링크가 가리키는 {to}쪽이 없습니다.")
+                item["page"] = int(to)
+            else:
+                if not re.match(r"(https?://|mailto:|tel:)", to, re.I):
+                    to = "https://" + to
+                if re.search(r"\s", to) or not re.match(r"(https?://[^/]+\.[^/]+|mailto:.+@|tel:[\d+])", to, re.I):
+                    sys.exit(f"{page}쪽 링크 주소를 확인해 주세요: {to}")
+                item["uri"] = to
+        elif m := _YOUTUBE.search(to):
+            item["video"] = {"yt": m[2]}
+            if m[1]:
+                item["video"]["tall"] = 1
+            if t := re.search(r"[?&](?:t|start)=(\d+)s?(?:&|$)", to):
+                item["video"]["at"] = int(t[1])
+        else:
+            f = Path(to)
+            if f.suffix.lower() != ".mp4":
+                sys.exit(f"{page}쪽 영상은 유튜브 주소나 MP4 파일이어야 합니다: {to}")
+            if to not in seen:
+                seen[to] = _load_video(f, len(seen) + 1, locked, media)
+            item["video"] = dict(seen[to])
+        if "video" in item and h.get("thumb", True):
+            _add_poster(item["video"], Path(to), media)
+        spots.append((page, item))
+    return spots, media
+
+
+def _youtube_poster(yt: str, tall: bool) -> bytes | None:
+    """유튜브 썸네일. 없는 크기는 404가 오므로 큰 것부터 받아 본다."""
+    import urllib.request
+    names = ["maxresdefault", "sddefault", "hqdefault"]
+    for name in (["oardefault"] if tall else []) + names:
+        try:
+            req = urllib.request.Request(f"https://i.ytimg.com/vi/{yt}/{name}.jpg",
+                                         headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req, timeout=10) as r:
+                return r.read(8 << 20)
+        except OSError:
+            continue
+    return None
+
+
+def _mp4_poster(f: Path) -> bytes | None:
+    """MP4의 한 장면. 윈도우 탐색기가 보여 주는 미리보기 그림을 쓴다."""
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix="pdf2ebook-") as tmp:
+        out = Path(tmp) / "thumb"
+        try:
+            subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+                            str(Path(__file__).parent / "video-thumb.ps1"), "-In", str(f.resolve()), "-Out", str(out)],
+                           capture_output=True, timeout=40, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            return out.read_bytes()
+        except (OSError, subprocess.SubprocessError):
+            return None
+
+
+def _add_poster(video: dict, f: Path, media: dict[str, bytes]) -> None:
+    """영상 자리에 깔 썸네일을 받아 video["poster"]에 적는다. 이북에 넣어 두므로 볼 때 유튜브에 묻지 않는다."""
+    import hashlib
+    from PIL import Image
+    tall = bool(video.get("tall"))
+    raw = _youtube_poster(video["yt"], tall) if "yt" in video else _mp4_poster(f)
+    try:
+        with Image.open(io.BytesIO(raw or b"")) as src:
+            im = src.convert("RGB")
+    except (OSError, ValueError):
+        print("  ⚠ 영상 썸네일을 가져오지 못해 재생 버튼만 넣었습니다. 인터넷 연결을 확인해 주세요."
+              if "yt" in video else "  ⚠ MP4에서 썸네일을 뽑지 못해 재생 버튼만 넣었습니다.")
+        return
+    if "yt" in video:                   # 유튜브가 붙인 검은 띠를 잘라 낸다
+        want = 9 / 16 if tall else 16 / 9
+        w, h = im.size
+        cw, ch = min(w, round(h * want)), min(h, round(w / want))
+        im = im.crop(((w - cw) // 2, (h - ch) // 2, (w + cw) // 2, (h + ch) // 2))
+    im.thumbnail((1280, 1280))
+    buf = io.BytesIO()
+    im.save(buf, "JPEG", quality=85)
+    name = next((k for k, v in media.items() if v == buf.getvalue()), None) \
+        or f"p{sum(k[0] == 'p' for k in media) + 1}"
+    media[name] = buf.getvalue()
+    video["poster"] = {"file": name, "v": hashlib.sha1(media[name]).hexdigest()[:8]}
+
+
+def _load_video(f: Path, no: int, locked: bool, media: dict[str, bytes]) -> dict:
+    import hashlib
+    try:
+        size = f.stat().st_size
+        if locked and size > LOCKED_VIDEO_MAX:
+            sys.exit(f"비밀번호를 건 이북에는 {human(LOCKED_VIDEO_MAX)}까지의 영상만 넣을 수 있습니다: {f.name} ({human(size)})")
+        data = f.read_bytes()
+    except OSError:
+        sys.exit(f"영상 파일을 읽을 수 없습니다: {f}")
+    if data[4:8] != b"ftyp":
+        sys.exit(f"MP4 영상이 아닙니다: {f.name}")
+    kinds = b"".join(data[m.end():m.end() + 40] for m in re.finditer(b"stsd", data))
+    if not any(k in kinds for k in (b"avc1", b"avc3", b"av01", b"vp09")):       # HEVC·옛 MPEG-4 등
+        sys.exit(f"브라우저에서 안 나올 수 있는 영상 형식입니다. H.264 MP4로 바꿔 주세요: {f.name}")
+    media[f"v{no}"] = scrub_mp4(data)
+    return {"file": f"v{no}", "v": hashlib.sha1(media[f"v{no}"]).hexdigest()[:8]}
+
+
+def add_missing_posters(out_dir: Path) -> int:
+    """썸네일이 없던 때 만든 이북의 유튜브 영상에 썸네일을 넣는다(--viewer-only)."""
+    mf = out_dir / "manifest.json"
+    data = json.loads(mf.read_text(encoding="utf-8")) if mf.exists() else {}
+    if not isinstance(data.get("links"), list):      # 잠긴 이북은 비밀번호 없이 고칠 수 없다
+        return 0
+    media: dict[str, bytes] = {}
+    for item in (i for page in data["links"] for i in page):
+        if item.pop("hot", 0) and "yt" in item.get("video", {}) and "poster" not in item["video"]:
+            _add_poster(item["video"], Path(), media)
+    if media:
+        for name, blob in media.items():
+            (out_dir / "media").mkdir(exist_ok=True)
+            (out_dir / "media" / f"{name}.jpg").write_bytes(blob)
+        mf.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        print(f"  영상 썸네일 {len(media)}개를 넣었습니다")
+    return len(media)
+
+
+def add_media(out_dir: Path, media: dict[str, bytes], key: bytes | None) -> None:
+    root = out_dir / "media"
+    if root.exists():
+        shutil.rmtree(root, ignore_errors=True)
+    for no, data in media.items():
+        root.mkdir(parents=True, exist_ok=True)
+        if key:
+            lockbook.seal_bytes(key, f"media/{no}", data, root / f"{no}.js")
+        else:
+            (root / f"{no}.{'jpg' if no[0] == 'p' else 'mp4'}").write_bytes(data)
+
+
+def write_previews(doc, plan, folder: Path) -> None:
+    """링크·영상 자리를 그릴 때 볼 쪽 그림. 앞쪽부터 한 장씩 만들어 기다리지 않게 한다."""
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "count.txt").write_text(str(len(plan)), encoding="ascii")
+    for i, (src, clip) in enumerate(plan, 1):
+        rect = plan_rect(doc, src, clip)
+        z = min(1000 / rect.width, 1200 / rect.height)
+        pix = doc[src].get_pixmap(matrix=fitz.Matrix(z, z), clip=rect, alpha=False)
+        tmp = folder / f"{i}.tmp"
+        tmp.write_bytes(pix.tobytes("png"))
+        tmp.replace(folder / f"{i}.png")        # 다 쓴 뒤에 이름을 붙여야 반쪽 그림을 읽지 않는다
+
+
+def find_recordings(folder: Path, n_pages: int) -> dict[int, Path]:
+    """녹음 폴더에서 쪽마다 파일을 찾는다. 파일 이름의 마지막 숫자가 쪽 번호다."""
+    found: dict[int, Path] = {}
+    for f in sorted(folder.iterdir()) if folder.is_dir() else []:
+        if f.suffix.lower() not in AUDIO_EXT:
+            continue
+        nums = re.findall(r"\d+", f.stem)
+        if not nums:
+            sys.exit(f"녹음 파일 이름에 쪽 번호를 넣어 주세요. 예) 03.mp3: {f.name}")
+        p = int(nums[-1])
+        if not 1 <= p <= n_pages:
+            sys.exit(f"이 책은 {n_pages}쪽인데 {p}쪽 녹음이 있습니다: {f.name}")
+        if p in found:
+            sys.exit(f"{p}쪽 녹음이 두 개입니다: {found[p].name}, {f.name}")
+        found[p] = f
+    if not found:
+        sys.exit("녹음 폴더에 소리 파일(MP3·M4A·WAV)이 없습니다.")
+    return found
+
+
+def load_sound(args: argparse.Namespace, n_pages: int) -> dict[str, tuple[str, bytes]]:
+    """넣을 소리를 모두 읽는다. 오래 걸리는 그림 작업 전에 불러 잘못된 파일을 먼저 알린다."""
+    want = {}
+    if args.bgm:
+        want["bgm"] = Path(args.bgm)
+    if args.read_dir:
+        want.update({f"read/{p}": f for p, f in find_recordings(Path(args.read_dir), n_pages).items()})
+    out = {}
+    for key, f in want.items():
+        try:
+            if f.suffix.lower() not in AUDIO_EXT:
+                raise ValueError("MP3·M4A·WAV만 됩니다")
+            out[key] = (f.suffix.lower()[1:], clean_audio(f))
+        except (OSError, ValueError) as e:
+            sys.exit(f"소리 파일을 쓸 수 없습니다: {f.name} ({e})")
+    return out
+
+
+def add_sound(out_dir: Path, files: dict, args: argparse.Namespace, key: bytes | None) -> dict | None:
+    """소리 파일을 sound/ 에 넣고 manifest에 적을 내용을 돌려준다. 잠긴 이북이면 소리도 잠근다."""
+    import hashlib
+    root = out_dir / "sound"
+    if root.exists():
+        shutil.rmtree(root, ignore_errors=True)
+    info: dict = {}
+    pages: dict = {}
+    for name, (ext, data) in files.items():
+        dst = root / f"{name}.{ext}"
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        if key:
+            lockbook.seal_bytes(key, f"sound/{name}", data, dst.with_suffix(".js"))
+        else:
+            dst.write_bytes(data)
+        one = {"ext": ext, "v": hashlib.sha1(data).hexdigest()[:8]}
+        if name == "bgm":
+            info["bgm"] = one
+        else:
+            pages[name.split("/")[1]] = one
+    if args.flip_sound:
+        info["flip"] = True
+    if pages:
+        info["read"] = {"pages": pages}
+    elif args.read_aloud:
+        info["read"] = {}
+    return info or None
+
+
 def ensure_share_image(out_dir: Path, fmt: str) -> bool:
     """공유 미리보기 그림(share.jpg)이 없으면 표지로 만든다. 있으면 True.
 
@@ -1006,6 +1434,7 @@ def copy_viewer(out_dir: Path, title: str | None = None,
 def build(args: argparse.Namespace) -> int:
     if args.viewer_only:
         out_dir = Path(args.out).resolve()
+        new_posters = add_missing_posters(out_dir)
 
         # --title을 같이 주면 제목만 바꾼다. 제목은 manifest.json에 들어 있어서
         # 예전에는 오타 하나 고치려고 전체를 다시 렌더링해야 했다.
@@ -1044,10 +1473,26 @@ def build(args: argparse.Namespace) -> int:
                           encoding="utf-8")
             print(f"  보기 방식: {args.view}")
 
+        if args.logo is not None:       # 빈 값이면 로고를 뺀다
+            mf = out_dir / "manifest.json"
+            if not mf.exists():
+                sys.exit(f"manifest.json이 없습니다: {mf}")
+            data = json.loads(mf.read_text(encoding="utf-8"))
+            if "locked" in data:
+                sys.exit("비밀번호를 건 이북은 로고만 따로 바꿀 수 없습니다. 이북을 다시 만들어 주세요.")
+            data.pop("logo", None)
+            if args.logo:
+                data["logo"] = load_logo(args.logo)
+            mf.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")),
+                          encoding="utf-8")
+            print(f"  시작 로고: {'넣음' if args.logo else '뺌'}")
+
         had_share = (out_dir / share_image.SHARE_NAME).exists()
         version = copy_viewer(out_dir, changed_title)
         extra = ("" if had_share or not (out_dir / share_image.SHARE_NAME).exists()
                  else "\n  공유 그림 share.jpg도 새로 만들었으니 함께 올려 주세요.")
+        if new_posters:
+            extra += "\n  영상 썸네일이 들어 있는 media 폴더도 함께 올려 주세요."
         print(f"✓ 뷰어 파일만 갱신했습니다 (버전 {version}) → {out_dir}")
         # 제목만 바꿔도 뷰어가 새 버전으로 갈릴 수 있다. 세 파일만 올리면 서버의 옛
         # viewer.js가 새 버전 이름으로 저장돼 버리므로 늘 다섯 개를 함께 올리게 한다.
@@ -1060,6 +1505,7 @@ def build(args: argparse.Namespace) -> int:
 
     out_dir = Path(args.out).resolve()
     pages_dir = out_dir / "pages"
+    logo = load_logo(args.logo) if args.logo else None
 
     doc = fitz.open(pdf_path)
     n_src = doc.page_count
@@ -1091,6 +1537,13 @@ def build(args: argparse.Namespace) -> int:
             sys.exit(str(e))
         Path(args.out).write_text(text, encoding="utf-8")
         return 0
+
+    if args.page_previews:
+        write_previews(doc, plan, Path(args.out))
+        return 0
+
+    sounds = load_sound(args, n_pages)
+    spots, media = load_hotspots(args.hotspots, n_pages, bool(args.password)) if args.hotspots else ([], {})
 
     # 원본 쪽 → 그 쪽이 처음 나오는 출력 쪽 (목차·쪽이동 링크를 옮길 때 쓴다)
     src_to_out: dict[int, int] = {}
@@ -1281,6 +1734,21 @@ def build(args: argparse.Namespace) -> int:
         "pages": [{"w": r["files"]["base"]["w"], "h": r["files"]["base"]["h"]}
                   for r in results],
     }
+    for page, item in spots:
+        links[page - 1].append(item)
+    add_media(out_dir, media, key)
+    if spots:
+        print(f"  직접 넣은 링크·영상: {len(spots)}개")
+    sound = add_sound(out_dir, sounds, args, key)
+    if sound:
+        manifest["sound"] = sound
+        print("  소리: " + ", ".join(n for k, n in (("bgm", "배경음악"), ("flip", "넘김 소리"), ("read", "읽어주기")) if k in sound))
+        if sound.get("read") == {}:
+            blank = sum(not p["words"] for p in search_index)
+            if blank * 2 > n_pages:     # 글자를 윤곽선으로 바꾼 PDF
+                print(f"  읽을글자없음: {blank}/{n_pages}")
+    if logo:
+        manifest["logo"] = logo         # 잠글 때 함께 암호화되도록 잠그기 전에 넣는다
     if key:
         # 밖에서 읽히는 것은 제목·형식·올릴 주소뿐이다. 목차·링크·본문은 암호문 안에 있다.
         manifest = {
@@ -1422,6 +1890,24 @@ def main() -> int:
     g.add_argument("--keep-file-bookmarks", action="store_true",
                    help="파일명 형태의 자동 생성 북마크도 목차에 포함")
 
+    g = ap.add_argument_group("꾸미기")
+    g.add_argument("--logo", metavar="그림",
+                   help="이북을 열 때 잠깐 보여 줄 로고(SVG·PNG·JPG). --viewer-only 와 함께 쓰면 "
+                        "이미 만든 이북에 넣고, 빈 값(\"\")이면 뺀다")
+
+    g.add_argument("--hotspots", metavar="파일",
+                   help="쪽 위에 넣을 링크·영상 목록(JSON). 형식은 load_hotspots 설명")
+    g.add_argument("--page-previews", action="store_true",
+                   help="이북을 만들지 않고 쪽 그림만 --out 폴더에 만든다 (제조기 화면용)")
+
+    g = ap.add_argument_group("소리 (보는 사람이 각각 끌 수 있다)")
+    g.add_argument("--bgm", metavar="파일", help="배경음악(MP3·M4A·WAV). 되풀이해서 나온다")
+    g.add_argument("--flip-sound", action="store_true", help="책장을 넘길 때 종이 소리")
+    g.add_argument("--read-aloud", action="store_true",
+                   help="읽어주기: 보는 사람 기기의 음성으로 본문을 읽는다")
+    g.add_argument("--read-dir", metavar="폴더",
+                   help="읽어주기: 쪽마다 녹음한 파일로 읽는다 (파일 이름의 마지막 숫자가 쪽 번호)")
+
     g = ap.add_argument_group("기타")
     g.add_argument("--zip", action="store_true",
                    help="퍼블리셔에게 넘길 배포용 ZIP(결과물+배포요청서)까지 생성")
@@ -1456,6 +1942,10 @@ def main() -> int:
         if len(args.password) < lockbook.MIN_LENGTH:
             ap.error(f"비밀번호는 {lockbook.MIN_LENGTH}자 이상이어야 합니다")
         args.clean = True       # 잠그지 않은 예전 파일이 섞이면 안 된다
+    if args.viewer_only and args.hotspots:
+        ap.error("링크·영상은 이북을 새로 만들 때만 넣을 수 있습니다")
+    if args.viewer_only and (args.bgm or args.flip_sound or args.read_aloud or args.read_dir):
+        ap.error("소리는 이북을 새로 만들 때만 넣을 수 있습니다")
     if args.split is not None and args.split < 2:
         ap.error(f"--split 은 2 이상이어야 합니다 (받은 값: {args.split})")
     if args.split_spreads and args.split:

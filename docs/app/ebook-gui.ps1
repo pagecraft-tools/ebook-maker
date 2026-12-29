@@ -162,7 +162,7 @@ function New-Slug([string]$pdfPath) {
 
 $form                 = New-Object System.Windows.Forms.Form
 $form.Text            = 'PDF → 웹 이북 만들기'
-$form.ClientSize      = New-Object System.Drawing.Size(660, 990)
+$form.ClientSize      = New-Object System.Drawing.Size(660, 690)
 $form.StartPosition   = 'CenterScreen'
 $form.FormBorderStyle = 'FixedSingle'
 $form.MaximizeBox     = $false
@@ -184,6 +184,21 @@ $fontBig   = New-Object System.Drawing.Font('맑은 고딕', 14, [System.Drawing
 $gray      = [System.Drawing.Color]::FromArgb(120, 126, 136)
 $accent    = [System.Drawing.Color]::FromArgb(47, 111, 228)
 
+<#
+  화면은 [제목] [탭 다섯 개] [탭 내용] [이북 만들기] 순서다.
+
+  평소에는 첫 탭만 쓰면 되고, 가끔 쓰는 선택은 나머지 탭에 나눠 둔다. 다른 탭에서 켠
+  것이 안 보인 채 넘어가지 않도록, 켜 둔 설정을 «이북 만들기» 위에 한 줄로 적는다(Update-Summary).
+
+  $pane 은 지금 채우는 자리다. 새 칸을 넣을 때는 $pane = $tabs[번호].Pane 으로 바꾸고 넣는다.
+#>
+$pane = $form
+
+function Add-Ctl($c, $x, $y, $w, $h) {
+    $c.SetBounds($x, $y, $w, $h)
+    $pane.Controls.Add($c)
+}
+
 function New-Label($text, $x, $y, $w, $h, $font, $color) {
     $l = New-Object System.Windows.Forms.Label
     $l.Text = $text; $l.AutoSize = $false
@@ -191,39 +206,169 @@ function New-Label($text, $x, $y, $w, $h, $font, $color) {
     $l.Size = New-Object System.Drawing.Size($w, $h)
     if ($font)  { $l.Font = $font }
     if ($color) { $l.ForeColor = $color }
-    $form.Controls.Add($l)
+    $pane.Controls.Add($l)
     return $l
 }
 
-$null = New-Label 'PDF → 웹 이북 만들기' 32 24 500 40 $fontTitle $null
-$null = New-Label 'PDF 파일을 고르고 아래 큰 버튼을 누르면 됩니다.' 34 64 560 24 $fontHint $gray
+$null = New-Label 'PDF → 웹 이북 만들기' 32 18 500 40 $fontTitle $null
 
-# 결과 폴더를 지정하는 버튼. '이북 만들기' 버튼 바로 위에 놓인다(위치는 아래 좌표로 정함).
+# 여러 권을 묶는 일이라 탭에 넣지 않고 따로 창을 연다 (shelf-gui.ps1)
+$btnShelf = New-Object System.Windows.Forms.Button
+$btnShelf.Text = '책장 만들기'
+Add-Ctl $btnShelf 500 20 128 36
+$btnShelf.Add_Click({
+    $f = New-ShelfForm
+    [void]$f.ShowDialog($form)
+    $f.Dispose()
+})
+
+# --- 탭 ---
+$tabs = @(foreach ($name in '기본', '보기·화질', '꾸미기', '소리', '공유·보안') {
+    $i = [array]::IndexOf(@('기본', '보기·화질', '꾸미기', '소리', '공유·보안'), $name)
+    $b = New-Object System.Windows.Forms.Button
+    $b.Text = $name; $b.Tag = $i
+    $b.FlatStyle = 'Flat'; $b.FlatAppearance.BorderSize = 0
+    $b.BackColor = [System.Drawing.Color]::White
+    Add-Ctl $b (32 + 119 * $i) 66 119 38
+    $line = New-Object System.Windows.Forms.Panel
+    Add-Ctl $line (32 + 119 * $i) 104 119 3
+    $box = New-Object System.Windows.Forms.Panel
+    $box.Visible = $false
+    Add-Ctl $box 0 118 660 330
+    [pscustomobject]@{ Button = $b; Line = $line; Pane = $box }
+})
+
+function Show-Tab([int]$index) {
+    for ($i = 0; $i -lt $tabs.Count; $i++) {
+        $on = $i -eq $index
+        $tabs[$i].Pane.Visible = $on
+        $tabs[$i].Button.Font = if ($on) { $fontStep } else { $form.Font }
+        $tabs[$i].Button.ForeColor = if ($on) { $accent } else { $gray }
+        $tabs[$i].Line.BackColor = if ($on) { $accent } else { [System.Drawing.Color]::FromArgb(226, 229, 234) }
+    }
+}
+foreach ($tab in $tabs) { $tab.Button.Add_Click({ Show-Tab $this.Tag }) }
+
+# --- 아래쪽: 어느 탭에서나 보인다 ---
+$lblSet = New-Label '' 32 462 410 40 $fontHint $gray
+$lblSet.TextAlign = 'MiddleLeft'
+$lblSet.AutoEllipsis = $true
+
 # 지금 폴더는 마우스를 올리면 말풍선으로 보이고, 고른 폴더는 settings.json에
 # 저장되어 다음에 켤 때도 그대로 유지된다.
 $btnOut = New-Object System.Windows.Forms.Button
 $btnOut.Text = '결과 폴더 지정하기'
-$btnOut.Location = New-Object System.Drawing.Point(336, 804)
-$btnOut.Size = New-Object System.Drawing.Size(292, 40)
-$form.Controls.Add($btnOut)
-
-$btnToc = New-Object System.Windows.Forms.Button
-$btnToc.Text = '⑨ 목차 넣기 (선택)'
-$btnToc.Location = New-Object System.Drawing.Point(32, 804)
-$btnToc.Size = New-Object System.Drawing.Size(292, 40)
-$form.Controls.Add($btnToc)
+Add-Ctl $btnOut 452 464 176 36
 
 $tipOut = New-Object System.Windows.Forms.ToolTip
 $tipOut.InitialDelay = 300
 $tipOut.AutoPopDelay = 30000
 $tipOut.SetToolTip($btnOut, "지금 결과 폴더:`r`n$outRoot")
 
+# 탐색기 모양의 폴더 선택 창. 고른 경로들을 돌려주고, 취소하면 빈 목록.
+# FolderBrowserDialog 는 PowerShell 5.1에서 작은 옛날 창으로만 떠서 윈도우 기능을 직접 부른다.
+function Select-Folders([string]$title, [string]$start, [bool]$many = $false, $owner = $form) {
+    try {
+        if (-not ('Shell.FolderPicker' -as [type])) {
+            Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+namespace Shell {
+    [ComImport, Guid("43826d1e-e718-42ee-bc55-a1e261c37bfe"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IShellItem {
+        void BindToHandler(IntPtr pbc, ref Guid bhid, ref Guid riid, out IntPtr ppv);
+        void GetParent(out IShellItem ppsi);
+        void GetDisplayName(uint sigdn, [MarshalAs(UnmanagedType.LPWStr)] out string name);
+    }
+    // 순서가 곧 규약이다. 안 쓰는 것도 빼거나 옮기면 안 된다.
+    [ComImport, Guid("d57c7288-d4ad-4768-be02-9d969532d960"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IFileOpenDialog {
+        [PreserveSig] int Show(IntPtr owner);
+        void SetFileTypes(uint count, IntPtr types);
+        void SetFileTypeIndex(uint index);
+        void GetFileTypeIndex(out uint index);
+        void Advise(IntPtr events, out uint cookie);
+        void Unadvise(uint cookie);
+        void SetOptions(uint options);
+        void GetOptions(out uint options);
+        void SetDefaultFolder(IShellItem item);
+        void SetFolder(IShellItem item);
+        void GetFolder(out IShellItem item);
+        void GetCurrentSelection(out IShellItem item);
+        void SetFileName([MarshalAs(UnmanagedType.LPWStr)] string name);
+        void GetFileName([MarshalAs(UnmanagedType.LPWStr)] out string name);
+        void SetTitle([MarshalAs(UnmanagedType.LPWStr)] string title);
+        void SetOkButtonLabel([MarshalAs(UnmanagedType.LPWStr)] string text);
+        void SetFileNameLabel([MarshalAs(UnmanagedType.LPWStr)] string text);
+        void GetResult(out IShellItem item);
+        void AddPlace(IShellItem item, int where);
+        void SetDefaultExtension([MarshalAs(UnmanagedType.LPWStr)] string ext);
+        void Close(int hr);
+        void SetClientGuid(ref Guid guid);
+        void ClearClientData();
+        void SetFilter(IntPtr filter);
+        void GetResults(out IShellItemArray items);
+    }
+    [ComImport, Guid("b63ea76d-1f85-456f-a19c-48159efa858b"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IShellItemArray {
+        void BindToHandler(IntPtr pbc, ref Guid bhid, ref Guid riid, out IntPtr ppv);
+        void GetPropertyStore(int flags, ref Guid riid, out IntPtr ppv);
+        void GetPropertyDescriptionList(IntPtr key, ref Guid riid, out IntPtr ppv);
+        void GetAttributes(int flags, uint mask, out uint attribs);
+        void GetCount(out uint count);
+        void GetItemAt(uint index, out IShellItem item);
+    }
+    public static class FolderPicker {
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+        static extern int SHCreateItemFromParsingName(string path, IntPtr pbc, ref Guid riid, out IShellItem item);
+
+        public static string[] Pick(IntPtr owner, string title, string start, bool many) {
+            var dlg = (IFileOpenDialog)Activator.CreateInstance(
+                Type.GetTypeFromCLSID(new Guid("DC1C5A9C-E88A-4dde-A5A1-60F82A20AEF7")));
+            try {
+                uint opt;
+                dlg.GetOptions(out opt);
+                dlg.SetOptions(opt | 0x20 | 0x40 | (many ? 0x200u : 0u));   // 폴더만, 실제 경로가 있는 것만
+                dlg.SetTitle(title);
+                IShellItem item;
+                var iid = typeof(IShellItem).GUID;
+                if (!String.IsNullOrEmpty(start) && SHCreateItemFromParsingName(start, IntPtr.Zero, ref iid, out item) == 0)
+                    dlg.SetFolder(item);
+                int hr = dlg.Show(owner);
+                if (hr == unchecked((int)0x800704C7)) return new string[0];     // 취소
+                Marshal.ThrowExceptionForHR(hr);
+                IShellItemArray items;
+                uint n;
+                dlg.GetResults(out items);
+                items.GetCount(out n);
+                var paths = new string[n];
+                for (uint i = 0; i < n; i++) {
+                    items.GetItemAt(i, out item);
+                    item.GetDisplayName(0x80058000, out paths[i]);
+                }
+                return paths;
+            } finally { Marshal.FinalReleaseComObject(dlg); }
+        }
+    }
+}
+'@
+        }
+        $from = ''
+        if (Test-Path -LiteralPath $start) { $from = (Get-Item -LiteralPath $start -Force).FullName }
+        return [Shell.FolderPicker]::Pick($owner.Handle, $title, $from, $many)
+    } catch {
+        # 새 창을 못 여는 PC에서는 옛날 창이라도 띄운다
+        $d = New-Object System.Windows.Forms.FolderBrowserDialog
+        $d.Description = $title
+        if (Test-Path -LiteralPath $start) { $d.SelectedPath = $start }
+        if ($d.ShowDialog($owner) -eq 'OK') { return $d.SelectedPath }
+    }
+}
+
 $btnOut.Add_Click({
-    $d = New-Object System.Windows.Forms.FolderBrowserDialog
-    $d.Description = '완성된 이북(ZIP·폴더)을 저장할 위치를 고르세요'
-    if (Test-Path -LiteralPath $outRoot) { $d.SelectedPath = $outRoot }
-    if ($d.ShowDialog() -eq 'OK') {
-        $script:outRoot = $d.SelectedPath
+    $picked = @(Select-Folders '완성된 이북(ZIP·폴더)을 저장할 폴더를 고르세요' $outRoot)[0]
+    if ($picked) {
+        $script:outRoot = $picked
         if (-not (Test-Path -LiteralPath $script:outRoot)) {
             New-Item -ItemType Directory -Path $script:outRoot -Force | Out-Null
         }
@@ -233,96 +378,52 @@ $btnOut.Add_Click({
     }
 })
 
-# ① PDF
-$null = New-Label '① 변환할 PDF 파일' 32 106 300 24 $fontStep $null
+# ================================================================ 탭 1. 기본
+$pane = $tabs[0].Pane
 
+$null = New-Label '변환할 PDF 파일' 32 8 300 24 $fontStep $null
 $txtPdf = New-Object System.Windows.Forms.TextBox
-$txtPdf.Location = New-Object System.Drawing.Point(32, 134)
-$txtPdf.Size = New-Object System.Drawing.Size(450, 32)
 $txtPdf.ReadOnly = $true
 $txtPdf.BackColor = [System.Drawing.Color]::FromArgb(246, 247, 249)
 $txtPdf.Text = '아직 고르지 않았습니다'
 $txtPdf.ForeColor = $gray
 $txtPdf.TabStop = $false        # 첫 포커스가 여기 잡히면 안내문이 선택된 채로 뜬다
-$form.Controls.Add($txtPdf)
-
+Add-Ctl $txtPdf 32 36 450 32
 $btnPick = New-Object System.Windows.Forms.Button
 $btnPick.Text = '찾아보기'
-$btnPick.Location = New-Object System.Drawing.Point(492, 132)
-$btnPick.Size = New-Object System.Drawing.Size(136, 36)
-$form.Controls.Add($btnPick)
+Add-Ctl $btnPick 492 34 136 36
+$null = New-Label '이 창 위로 PDF 파일을 끌어다 놓아도 됩니다.' 34 74 560 22 $fontHint $gray
 
-$null = New-Label '이 창 위로 PDF 파일을 끌어다 놓아도 됩니다.' 34 174 330 22 $fontHint $gray
-
-# 인쇄용 표지를 낱장으로 나눈 PDF는 뒤표지가 첫 장으로 온다. 책마다 다르므로
-# '다른 PDF 변환'을 누르면 다시 꺼진다.
-$chkBack = New-Object System.Windows.Forms.CheckBox
-$chkBack.Text = '첫 장이 뒤표지예요 (맨 뒤로 보내기)'
-$chkBack.Font = $fontHint
-$chkBack.Location = New-Object System.Drawing.Point(372, 172)
-$chkBack.Size = New-Object System.Drawing.Size(256, 26)
-$form.Controls.Add($chkBack)
-
-$tipBack = New-Object System.Windows.Forms.ToolTip
-$tipBack.InitialDelay = 300
-$tipBack.AutoPopDelay = 30000
-$tipBack.SetToolTip($chkBack, @'
-PDF를 열었을 때 1쪽이 뒤표지, 2쪽이 앞표지이면 켜세요.
-1쪽을 맨 뒤로 보내서 앞표지부터 시작하게 합니다.
-PDF 원본은 바뀌지 않습니다.
-'@)
-
-# 가로로 넓은 PDF는 두 쪽을 펼치면 작아진다. 책마다 다르므로 이것도 다음 책에서는 꺼진다.
-$chkSlide = New-Object System.Windows.Forms.CheckBox
-$chkSlide.Text = '한 쪽씩 슬라이드로 넘기기 (가로형)'
-$chkSlide.Font = $fontHint
-$chkSlide.Location = New-Object System.Drawing.Point(372, 200)
-$chkSlide.Size = New-Object System.Drawing.Size(256, 26)
-$form.Controls.Add($chkSlide)
-$tipBack.SetToolTip($chkSlide, @'
-가로로 넓은 PDF라서 두 쪽을 펼치면 작게 보일 때 켜세요.
-PC와 휴대폰 모두 한 쪽씩, 옆으로 미는 슬라이드로 넘어갑니다.
-끄면 지금까지처럼 책장을 넘기는 펼침 보기입니다.
-'@)
-
-# ② 제목
-$null = New-Label '② 이북 제목' 32 212 300 24 $fontStep $null
+$null = New-Label '이북 제목' 32 116 300 24 $fontStep $null
 $txtTitle = New-Object System.Windows.Forms.TextBox
-$txtTitle.Location = New-Object System.Drawing.Point(32, 240)
-$txtTitle.Size = New-Object System.Drawing.Size(596, 32)
-$form.Controls.Add($txtTitle)
-$null = New-Label '이북 위쪽과 브라우저 탭에 표시됩니다.  예) ○○소식지 8월호' 34 276 560 22 $fontHint $gray
+Add-Ctl $txtTitle 32 144 596 32
+$null = New-Label '이북 위쪽과 브라우저 탭에 표시됩니다.  예) ○○소식지 8월호' 34 180 560 22 $fontHint $gray
 
-# ③ 폴더 이름
-$null = New-Label '③ 폴더 이름' 32 314 300 24 $fontStep $null
+$null = New-Label '폴더 이름' 32 222 300 24 $fontStep $null
 $txtSlug = New-Object System.Windows.Forms.TextBox
-$txtSlug.Location = New-Object System.Drawing.Point(32, 342)
-$txtSlug.Size = New-Object System.Drawing.Size(596, 32)
-$form.Controls.Add($txtSlug)
-$null = New-Label '영문·숫자만.  인터넷 주소에 그대로 쓰입니다.  예) fruit-2608' 34 378 560 22 $fontHint $gray
+Add-Ctl $txtSlug 32 250 596 32
+$null = New-Label '영문·숫자만.  인터넷 주소에 그대로 쓰입니다.  예) fruit-2608' 34 286 560 22 $fontHint $gray
 
-# ④ 이미지 형식
-#
+# =========================================================== 탭 2. 보기·화질
+$pane = $tabs[1].Pane
+
 # WebP는 용량이 확실히 작지만, 서버가 .webp를 모르는 확장자로 보면 이미지 요청을
 # 통째로 404로 막아 버린다(윈도우 IIS 기본 설정이 그렇다). 그러면 뷰어는 멀쩡히
 # 뜨는데 쪽 그림만 전부 엑스박스가 된다. 남의 서버에 올릴 이북은 PNG나 JPG.
-$null = New-Label '④ 이미지 형식' 32 418 200 26 $fontStep $null
-
+$null = New-Label '이미지 형식' 32 10 200 26 $fontStep $null
 $cboFmt = New-Object System.Windows.Forms.ComboBox
 $cboFmt.DropDownStyle = 'DropDownList'
-$cboFmt.Location = New-Object System.Drawing.Point(240, 416)
-$cboFmt.Size = New-Object System.Drawing.Size(388, 30)
 $null = $cboFmt.Items.AddRange(@(
     '자동  —  지면을 보고 PNG/JPG 중 고름 (권장)',
     'PNG  —  글자가 가장 선명 (무손실)',
     'JPG  —  사진 많은 사보에서 작음',
     'WebP  —  가장 작지만 서버 설정 필요'))
 $cboFmt.SelectedIndex = 0
-$form.Controls.Add($cboFmt)
+Add-Ctl $cboFmt 240 8 388 30
 
 # 한 줄에 들어가는 길이로 자를 것. 폭을 넘기면 두 번째 줄이 잘려 안 보인다.
 # (맑은 고딕 9pt 기준 576px = 한글 약 40자)
-$null = New-Label '자동으로 두면 지면을 보고 알아서 고릅니다.  WebP는 내가 관리하는 서버일 때만.' 52 450 576 20 $fontHint $gray
+$null = New-Label '자동으로 두면 지면을 보고 알아서 고릅니다.  WebP는 내가 관리하는 서버일 때만.' 34 42 594 20 $fontHint $gray
 
 # 자세한 설명은 말풍선으로. 화면에 다 적으면 넘친다.
 $tipFmt = New-Object System.Windows.Forms.ToolTip
@@ -339,23 +440,17 @@ WebP  가장 작지만, 서버가 .webp를 모르면 쪽 그림이 전부 안 �
       내가 관리하는 서버가 아니면 쓰지 마세요.
 '@)
 
-# ⑤ 화질
-#
 # 서버 용량이 부담스러운 곳이 있어 상황에 따라 고른다. (72쪽 소식지 기준 실측)
-$null = New-Label '⑤ 화질' 32 488 200 26 $fontStep $null
-
+$null = New-Label '화질' 32 78 200 26 $fontStep $null
 $cboMode = New-Object System.Windows.Forms.ComboBox
 $cboMode.DropDownStyle = 'DropDownList'
-$cboMode.Location = New-Object System.Drawing.Point(240, 486)
-$cboMode.Size = New-Object System.Drawing.Size(388, 30)
 $null = $cboMode.Items.AddRange(@(
     '고화질  —  가장 선명 (용량 가장 큼)',
     '중간 화질  —  고화질의 약 1/3 용량',
     '가벼움  —  예전 이북과 비슷한 용량'))
 $cboMode.SelectedIndex = 0
-$form.Controls.Add($cboMode)
-
-$null = New-Label '서버 용량이 부담된다는 곳이면 중간 화질이나 가벼움으로 바꾸세요.' 52 520 576 20 $fontHint $gray
+Add-Ctl $cboMode 240 76 388 30
+$null = New-Label '서버 용량이 부담된다는 곳이면 중간 화질이나 가벼움으로 바꾸세요.' 34 110 594 20 $fontHint $gray
 
 $tipMode = New-Object System.Windows.Forms.ToolTip
 $tipMode.InitialDelay = 300
@@ -370,20 +465,45 @@ $tipMode.SetToolTip($cboMode, @'
                       그래도 해상도는 예전 것보다 높습니다.
 '@)
 
-# ⑥ 한 장을 여러 쪽으로 나누기 (양면 원고 · 리플렛)
+# 아래 선택들은 책마다 다르므로 '다른 PDF 변환'을 누르면 꺼진다.
+$null = New-Label '넘기는 방식' 32 146 200 26 $fontStep $null
+
+# 가로로 넓은 PDF는 두 쪽을 펼치면 작아진다.
+$chkSlide = New-Object System.Windows.Forms.CheckBox
+$chkSlide.Text = '한 쪽씩 슬라이드로 넘기기 (가로형)'
+$chkSlide.Font = $fontHint
+Add-Ctl $chkSlide 240 146 388 26
+
+# 인쇄용 표지를 낱장으로 나눈 PDF는 뒤표지가 첫 장으로 온다.
+$chkBack = New-Object System.Windows.Forms.CheckBox
+$chkBack.Text = '첫 장이 뒤표지예요 (맨 뒤로 보내기)'
+$chkBack.Font = $fontHint
+Add-Ctl $chkBack 240 174 388 26
+
+$tipBack = New-Object System.Windows.Forms.ToolTip
+$tipBack.InitialDelay = 300
+$tipBack.AutoPopDelay = 30000
+$tipBack.SetToolTip($chkBack, @'
+PDF를 열었을 때 1쪽이 뒤표지, 2쪽이 앞표지이면 켜세요.
+1쪽을 맨 뒤로 보내서 앞표지부터 시작하게 합니다.
+PDF 원본은 바뀌지 않습니다.
+'@)
+$tipBack.SetToolTip($chkSlide, @'
+가로로 넓은 PDF라서 두 쪽을 펼치면 작게 보일 때 켜세요.
+PC와 휴대폰 모두 한 쪽씩, 옆으로 미는 슬라이드로 넘어갑니다.
+끄면 지금까지처럼 책장을 넘기는 펼침 보기입니다.
+'@)
+
+# 한 장을 여러 쪽으로 나누기 (양면 원고 · 리플렛)
 $chkSplit = New-Object System.Windows.Forms.CheckBox
-$chkSplit.Text = '⑥ 한 장을 나누기'
+$chkSplit.Text = '한 장을 나누기'
 $chkSplit.Font = $fontStep
-$chkSplit.Location = New-Object System.Drawing.Point(32, 558)
-$chkSplit.Size = New-Object System.Drawing.Size(200, 26)
-$form.Controls.Add($chkSplit)
+Add-Ctl $chkSplit 34 216 200 26
 
 # 칸 수는 "PDF 한 장이 몇 칸이냐 → 결과가 몇 면이냐"로 읽히게 적는다.
 # '2등분'만 써 두면 무엇을 등분한다는 뜻인지 알아보기 어렵다.
 $cboCols = New-Object System.Windows.Forms.ComboBox
 $cboCols.DropDownStyle = 'DropDownList'
-$cboCols.Location = New-Object System.Drawing.Point(240, 556)
-$cboCols.Size = New-Object System.Drawing.Size(388, 30)
 $null = $cboCols.Items.AddRange(@(
     '양면 원고  →  한 쪽씩 (낱장은 그대로)',
     '한 장에 2칸  →  4면 리플렛',
@@ -391,9 +511,8 @@ $null = $cboCols.Items.AddRange(@(
     '한 장에 4칸  →  8면 리플렛'))
 $cboCols.SelectedIndex = 0
 $cboCols.Enabled = $false
-$form.Controls.Add($cboCols)
-
-$null = New-Label '두 쪽이 한 장에 붙은 양면 원고나 리플렛일 때 켜세요. 재단여백은 알아서 떼어냅니다.' 52 590 576 20 $fontHint $gray
+Add-Ctl $cboCols 240 214 388 30
+$null = New-Label '두 쪽이 한 장에 붙은 양면 원고나 리플렛일 때 켜세요. 재단여백은 알아서 떼어냅니다.' 34 248 594 20 $fontHint $gray
 
 $tipSplit = New-Object System.Windows.Forms.ToolTip
 $tipSplit.InitialDelay = 300
@@ -412,38 +531,100 @@ PDF 원본은 바뀌지 않습니다.
 $tipSplit.SetToolTip($chkSplit, $tipSplitText)
 $tipSplit.SetToolTip($cboCols, $tipSplitText)
 
-$lblOrder = New-Label '쪽 순서' 52 618 66 24 $fontHint $gray
+$null = New-Label '리플렛 쪽 순서' 34 280 200 24 $fontHint $gray
 $txtOrder = New-Object System.Windows.Forms.TextBox
-$txtOrder.Location = New-Object System.Drawing.Point(122, 614)
-$txtOrder.Size = New-Object System.Drawing.Size(506, 30)
 $txtOrder.Enabled = $false
-$form.Controls.Add($txtOrder)
-$null = New-Label '리플렛만.  비우면 자른 그대로.  왼쪽 칸부터 그 칸이 몇 쪽인지:  6,7,8,1,2,3,4,5' 122 648 506 20 $fontHint $gray
+Add-Ctl $txtOrder 240 276 388 30
+$null = New-Label '비우면 자른 그대로.  왼쪽 칸부터 그 칸이 몇 쪽인지:  6,7,8,1,2,3,4,5' 240 308 388 20 $fontHint $gray
 
 # 쪽 순서는 리플렛에서만 쓴다 (목록의 첫 칸이 양면 원고)
 function Update-Split {
     $cboCols.Enabled  = $chkSplit.Enabled -and $chkSplit.Checked
     $txtOrder.Enabled = $cboCols.Enabled -and $cboCols.SelectedIndex -gt 0
 }
-$chkSplit.Add_CheckedChanged({ Update-Split })
-$cboCols.Add_SelectedIndexChanged({ Update-Split })
 
-# ⑦ 올릴 주소 — 카카오톡 등의 공유 미리보기는 그림 주소가 https://로 시작해야 뜬다.
-$null = New-Label '⑦ 올릴 주소 (선택)' 32 684 200 26 $fontStep $null
+# ============================================================== 탭 3. 꾸미기
+$pane = $tabs[2].Pane
+
+# 고객사마다 다르므로 '다른 PDF 변환'을 누르면 비운다. 앞 고객사 로고가 따라가면 안 된다.
+$null = New-Label '시작 로고 (선택)' 32 10 200 26 $fontStep $null
+$txtLogo = New-Object System.Windows.Forms.TextBox
+$txtLogo.ReadOnly = $true
+$txtLogo.TabStop = $false
+$txtLogo.BackColor = [System.Drawing.Color]::FromArgb(246, 247, 249)
+Add-Ctl $txtLogo 240 10 220 30
+$btnLogo = New-Object System.Windows.Forms.Button
+$btnLogo.Text = '고르기'
+Add-Ctl $btnLogo 468 8 84 34
+$btnNoLogo = New-Object System.Windows.Forms.Button
+$btnNoLogo.Text = '빼기'
+Add-Ctl $btnNoLogo 558 8 70 34
+$null = New-Label "이북을 열면 로고가 2초쯤 보인 뒤 책이 나옵니다. 누르면 바로 넘어갑니다.`r`nSVG·PNG·JPG를 고르세요. SVG나 배경이 투명한 PNG가 가장 깔끔합니다." 34 50 594 40 $fontHint $gray
+
+$null = New-Label '목차 (선택)' 32 116 200 26 $fontStep $null
+$btnToc = New-Object System.Windows.Forms.Button
+Add-Ctl $btnToc 240 112 388 36
+$null = New-Label '비워 두면 PDF에서 자동으로 찾습니다. 못 찾거나 틀릴 때 직접 넣으세요.' 34 156 594 20 $fontHint $gray
+
+$null = New-Label '링크·영상 (선택)' 32 202 200 26 $fontStep $null
+$btnHot = New-Object System.Windows.Forms.Button
+Add-Ctl $btnHot 240 198 388 36
+$null = New-Label "쪽 위에 네모를 그려 홈페이지 링크나 유튜브·MP4 영상을 넣습니다.`r`nPDF에 원래 있던 링크는 저절로 들어갑니다." 34 242 594 36 $fontHint $gray
+
+# ================================================================ 탭 4. 소리
+$pane = $tabs[3].Pane
+
+$null = New-Label '배경음악 (선택)' 32 10 200 26 $fontStep $null
+$txtBgm = New-Object System.Windows.Forms.TextBox
+$txtBgm.ReadOnly = $true; $txtBgm.TabStop = $false
+$txtBgm.BackColor = [System.Drawing.Color]::FromArgb(246, 247, 249)
+Add-Ctl $txtBgm 240 10 220 30
+$btnBgm = New-Object System.Windows.Forms.Button
+$btnBgm.Text = '고르기'
+Add-Ctl $btnBgm 468 8 84 34
+$btnNoBgm = New-Object System.Windows.Forms.Button
+$btnNoBgm.Text = '빼기'
+Add-Ctl $btnNoBgm 558 8 70 34
+$null = New-Label "MP3·M4A·WAV.  책을 처음 누르면 시작해 되풀이됩니다.  사용 허락을 받은 음악만 쓰세요." 34 48 594 20 $fontHint $gray
+
+$null = New-Label '읽어주기 (선택)' 32 92 200 26 $fontStep $null
+$cboRead = New-Object System.Windows.Forms.ComboBox
+$cboRead.DropDownStyle = 'DropDownList'
+$null = $cboRead.Items.AddRange(@('넣지 않기', '기기 음성으로 본문 읽기', '녹음한 파일로 읽기'))
+$cboRead.SelectedIndex = 0
+Add-Ctl $cboRead 240 90 388 30
+$txtRead = New-Object System.Windows.Forms.TextBox
+$txtRead.ReadOnly = $true; $txtRead.TabStop = $false
+$txtRead.BackColor = [System.Drawing.Color]::FromArgb(246, 247, 249)
+Add-Ctl $txtRead 240 130 296 30
+$btnRead = New-Object System.Windows.Forms.Button
+$btnRead.Text = '폴더 고르기'
+Add-Ctl $btnRead 544 128 84 34
+$btnRead.Font = $fontHint
+$lblRead = New-Label '' 34 168 594 40 $fontHint $gray
+
+$null = New-Label '넘김 소리 (선택)' 32 226 200 26 $fontStep $null
+$chkFlip = New-Object System.Windows.Forms.CheckBox
+$chkFlip.Text = '책장을 넘길 때 종이 소리 내기'
+Add-Ctl $chkFlip 240 224 388 30
+
+$null = New-Label '넣은 소리는 보는 사람이 이북 위쪽 스피커 버튼에서 각각 끌 수 있습니다.' 34 280 594 20 $fontHint $gray
+
+# =========================================================== 탭 5. 공유·보안
+$pane = $tabs[4].Pane
+
+# 올릴 주소 — 카카오톡 등의 공유 미리보기는 그림 주소가 https://로 시작해야 뜬다.
+$null = New-Label '올릴 주소 (선택)' 32 10 200 26 $fontStep $null
 $txtUrl = New-Object System.Windows.Forms.TextBox
-$txtUrl.Location = New-Object System.Drawing.Point(240, 682)
-$txtUrl.Size = New-Object System.Drawing.Size(388, 30)
-$form.Controls.Add($txtUrl)
-$null = New-Label '적어 두면 링크를 공유할 때 표지 그림이 뜹니다.  예) https://도메인/ebook/vol1/' 52 712 576 20 $fontHint $gray
+Add-Ctl $txtUrl 240 8 388 30
+$null = New-Label '적어 두면 링크를 공유할 때 표지 그림이 뜹니다.  예) https://도메인/ebook/vol1/' 34 46 594 20 $fontHint $gray
 
-# ⑧ 비밀번호 — 적으면 파일 자체를 암호화한다. 어디에도 저장하지 않는다.
+# 비밀번호 — 적으면 파일 자체를 암호화한다. 어디에도 저장하지 않는다.
 # 가리지 않고 그대로 보여 준다. 잊으면 되찾을 길이 없어 옮겨 적을 수 있어야 한다.
-$null = New-Label '⑧ 비밀번호 (선택)' 32 750 200 26 $fontStep $null
+$null = New-Label '비밀번호 (선택)' 32 92 200 26 $fontStep $null
 $txtPw = New-Object System.Windows.Forms.TextBox
-$txtPw.Location = New-Object System.Drawing.Point(240, 748)
-$txtPw.Size = New-Object System.Drawing.Size(388, 30)
-$form.Controls.Add($txtPw)
-$null = New-Label '적으면 비밀번호를 넣어야 열립니다. 4자 이상.  잊으면 되찾을 수 없으니 꼭 적어 두세요.' 52 778 576 20 $fontHint $gray
+Add-Ctl $txtPw 240 90 388 30
+$null = New-Label '적으면 비밀번호를 넣어야 열립니다. 4자 이상.  잊으면 되찾을 수 없으니 꼭 적어 두세요.' 34 128 594 20 $fontHint $gray
 
 $tipPw = New-Object System.Windows.Forms.ToolTip
 $tipPw.InitialDelay = 300
@@ -458,47 +639,151 @@ $tipPw.SetToolTip($txtPw, @'
 · 짧은 비밀번호는 작정하면 풀립니다. 대외비·개인정보가 든 자료는 길게 정하세요.
 '@)
 
-# 실행 버튼
+# ================================================================ 아래쪽 버튼
+$pane = $form
+
 $btnGo = New-Object System.Windows.Forms.Button
 $btnGo.Text = '이북 만들기'
-$btnGo.Location = New-Object System.Drawing.Point(32, 856)
-$btnGo.Size = New-Object System.Drawing.Size(596, 56)
 $btnGo.Font = $fontBig
 $btnGo.BackColor = $accent
 $btnGo.ForeColor = [System.Drawing.Color]::White
 $btnGo.FlatStyle = 'Flat'
 $btnGo.FlatAppearance.BorderSize = 0
-$form.Controls.Add($btnGo)
+Add-Ctl $btnGo 32 510 596 56
 
+# 만드는 동안 «이북 만들기» 자리에 보인다
 $bar = New-Object System.Windows.Forms.ProgressBar
-$bar.Location = New-Object System.Drawing.Point(32, 856)
-$bar.Size = New-Object System.Drawing.Size(596, 22)
 $bar.Visible = $false
-$form.Controls.Add($bar)
+Add-Ctl $bar 32 527 596 22
 
-$lblStatus = New-Label '' 32 880 596 48 $null $gray
+$lblStatus = New-Label '' 32 572 596 44 $null $gray
 
 # 완료 뒤 버튼들
 $btnOpen = New-Object System.Windows.Forms.Button
 $btnOpen.Text = '결과 폴더 열기'
-$btnOpen.Location = New-Object System.Drawing.Point(32, 928)
-$btnOpen.Size = New-Object System.Drawing.Size(190, 36)
 $btnOpen.Visible = $false
-$form.Controls.Add($btnOpen)
-
+Add-Ctl $btnOpen 32 622 190 36
 $btnView = New-Object System.Windows.Forms.Button
 $btnView.Text = '미리 보기'
-$btnView.Location = New-Object System.Drawing.Point(235, 928)
-$btnView.Size = New-Object System.Drawing.Size(190, 36)
 $btnView.Visible = $false
-$form.Controls.Add($btnView)
-
+Add-Ctl $btnView 235 622 190 36
 $btnAgain = New-Object System.Windows.Forms.Button
 $btnAgain.Text = '다른 PDF 변환'
-$btnAgain.Location = New-Object System.Drawing.Point(438, 928)
-$btnAgain.Size = New-Object System.Drawing.Size(190, 36)
 $btnAgain.Visible = $false
-$form.Controls.Add($btnAgain)
+Add-Ctl $btnAgain 438 622 190 36
+
+# 다른 탭에서 켜 둔 것을 잊지 않도록 한 줄로 보여 준다
+function Update-Summary {
+    $on = @()
+    if ($cboFmt.SelectedIndex -gt 0)  { $on += ($cboFmt.Text -split '\s')[0] }
+    if ($cboMode.SelectedIndex -gt 0) { $on += ($cboMode.Text -split '  ')[0] }
+    if ($chkSlide.Checked) { $on += '슬라이드' }
+    if ($chkBack.Checked)  { $on += '뒤표지 옮기기' }
+    if ($chkSplit.Checked) { $on += @('양면 나누기', '리플렛 2칸', '리플렛 3칸', '리플렛 4칸')[$cboCols.SelectedIndex] }
+    if ($script:logoPath)  { $on += '시작 로고' }
+    if ($script:tocText)   { $on += '목차' }
+    if ($script:hot)       { $on += '링크·영상' }
+    if ($script:bgmPath)   { $on += '배경음악' }
+    if ($cboRead.SelectedIndex -gt 0) { $on += '읽어주기' }
+    if ($chkFlip.Checked)  { $on += '넘김 소리' }
+    if ($txtUrl.Text.Trim()) { $on += '올릴 주소' }
+    if ($txtPw.Text.Trim())  { $on += '비밀번호' }
+    $lblSet.Text = if ($on) { '켜 둔 설정:  ' + ($on -join ' · ') } else { '기본 설정입니다. 바꿀 것이 있으면 위 탭에서 고르세요.' }
+    $lblSet.ForeColor = if ($on) { $accent } else { $gray }
+}
+foreach ($c in $chkSlide, $chkBack, $chkSplit) { $c.Add_CheckedChanged({ Update-Split; Update-Summary }) }
+foreach ($c in $cboFmt, $cboMode, $cboCols) { $c.Add_SelectedIndexChanged({ Update-Split; Update-Summary }) }
+foreach ($c in $txtUrl, $txtPw) { $c.Add_TextChanged({ Update-Summary }) }
+
+# 로고 파일을 고르게 하고 경로를 돌려준다. 취소하면 빈 값
+function Select-LogoFile($owner) {
+    $d = New-Object System.Windows.Forms.OpenFileDialog
+    $d.Filter = '그림 파일 (*.svg;*.png;*.jpg;*.jpeg;*.webp)|*.svg;*.png;*.jpg;*.jpeg;*.webp'
+    $d.Title = '로고 그림을 고르세요'
+    if ($d.ShowDialog($owner) -ne 'OK') { return '' }
+    Test-LogoSvg $d.FileName
+    return $d.FileName
+}
+
+# SVG 안의 글자는 보는 사람 PC의 글꼴로 바뀌고, 파일 밖에 따로 둔 그림은 안 나온다
+function Test-LogoSvg([string]$path) {
+    if ($path -notlike '*.svg') { return }
+    try { $svg = [IO.File]::ReadAllText($path) } catch { return }
+    if ($svg -match '<(\w+:)?text[\s>]' -or $svg -match '<(\w+:)?image\b[^>]*href\s*=\s*["''](?!data:)') {
+        [System.Windows.Forms.MessageBox]::Show(
+            "이 SVG에는 윤곽선으로 바꾸지 않은 글자나, 따로 연결된 그림이 들어 있습니다.`r`n" +
+            "보는 사람에게는 글꼴이 달라 보이거나 그림이 빠질 수 있습니다.`r`n`r`n" +
+            "글자는 윤곽선으로 바꾸고 그림은 포함해서 저장한 SVG나, PNG를 쓰세요.",
+            '이북 만들기', 'OK', 'Warning') | Out-Null
+    }
+}
+
+$script:logoPath = ''
+function Set-Logo([string]$path) {
+    $script:logoPath = $path
+    $txtLogo.Text = if ($path) { [IO.Path]::GetFileName($path) } else { '' }
+    $btnNoLogo.Enabled = [bool]$path
+    Update-Summary
+}
+$btnLogo.Add_Click({
+    $got = Select-LogoFile $form
+    if ($got) { Set-Logo $got }
+})
+$btnNoLogo.Add_Click({ Set-Logo '' })
+
+# --- 소리 ---
+$script:bgmPath = ''
+function Set-Bgm([string]$path) {
+    $script:bgmPath = $path
+    $txtBgm.Text = if ($path) { [IO.Path]::GetFileName($path) } else { '' }
+    $btnNoBgm.Enabled = [bool]$path
+    Update-Summary
+}
+$btnBgm.Add_Click({
+    $d = New-Object System.Windows.Forms.OpenFileDialog
+    $d.Filter = '소리 파일 (*.mp3;*.m4a;*.wav)|*.mp3;*.m4a;*.wav'
+    $d.Title = '배경음악을 고르세요'
+    if ($d.ShowDialog($form) -eq 'OK') { Set-Bgm $d.FileName }
+})
+$btnNoBgm.Add_Click({ Set-Bgm '' })
+
+# 녹음 폴더. 파일 이름의 마지막 숫자를 쪽 번호로 본다 (pdf2ebook.py find_recordings와 같은 규칙)
+$script:readDir = ''
+function Set-ReadDir([string]$dir) {
+    $script:readDir = $dir
+    $txtRead.Text = if ($dir) { Split-Path $dir -Leaf } else { '' }
+    Update-Read
+}
+function Update-Read {
+    $rec = $cboRead.SelectedIndex -eq 2
+    $txtRead.Visible = $rec; $btnRead.Visible = $rec
+    $lblRead.ForeColor = $gray
+    $lblRead.Top = if ($rec) { 168 } else { 128 }
+    $lblRead.Text = switch ($cboRead.SelectedIndex) {
+        0 { '' }
+        1 { "PDF의 글자를 보는 사람의 휴대폰·PC 음성이 읽습니다. 기기마다 목소리가 다릅니다.`r`n글자를 윤곽선으로 바꾼 PDF는 읽을 수 없습니다." }
+        2 { "쪽마다 파일 하나씩, 이름에 쪽 번호를 넣어 한 폴더에 모아 주세요.  예) 01.mp3, 02.mp3`r`n쪽 번호는 이북 아래쪽에 나오는 번호입니다. 녹음이 없는 쪽은 3초 뒤 넘어갑니다." }
+    }
+    if ($rec -and $script:readDir) {
+        $nums = @(Get-ChildItem -LiteralPath $script:readDir -File -ErrorAction SilentlyContinue |
+            Where-Object { $_.Extension -match '^\.(mp3|m4a|wav)$' } |
+            ForEach-Object { $m = [regex]::Matches($_.BaseName, '\d+'); if ($m.Count) { [int64]$m[$m.Count - 1].Value } else { 0 } } | Sort-Object)
+        $dup = @($nums | Group-Object | Where-Object { $_.Count -gt 1 } | ForEach-Object { $_.Name })
+        $bad = if (-not $nums) { '이 폴더에 소리 파일(MP3·M4A·WAV)이 없습니다.' }
+               elseif ($nums -contains 0) { '쪽 번호가 없는 파일이 있습니다. 이름에 번호를 넣어 주세요.  예) 03.mp3' }
+               elseif ($dup) { "같은 쪽 번호의 파일이 두 개 이상입니다: $($dup -join ', ')쪽" }
+        if ($bad) { $lblRead.Text = $bad; $lblRead.ForeColor = [System.Drawing.Color]::FromArgb(200, 40, 40) }
+        else { $lblRead.Text = "녹음 $($nums.Count)개를 찾았습니다.  $($nums[0])쪽 ~ $($nums[-1])쪽`r`n녹음이 없는 쪽은 3초 뒤 넘어갑니다." }
+    }
+    Update-Summary
+}
+$cboRead.Add_SelectedIndexChanged({ Update-Read })
+$chkFlip.Add_CheckedChanged({ Update-Summary })
+$btnRead.Add_Click({
+    $start = if ($script:readDir) { $script:readDir } elseif ($script:pdfPath) { Split-Path $script:pdfPath } else { $outRoot }
+    $got = @(Select-Folders '녹음 파일이 들어 있는 폴더를 고르세요' $start)[0]
+    if ($got) { Set-ReadDir $got }
+})
 
 <#
   맨 아래 버전 표시.
@@ -507,7 +792,7 @@ $form.Controls.Add($btnAgain)
   최신인지 알 길이 없다. 그래서 번호만 적지 않고 사이트의 번호와 견줘 보여 준다.
   업데이트 자체는 launcher.ps1이 한다. 여기서는 확인만 한다.
 #>
-$lblVer = New-Label '' 32 968 596 20 $fontHint $gray
+$lblVer = New-Label '' 32 664 596 20 $fontHint $gray
 $lblVer.TextAlign = 'MiddleRight'
 
 function Read-AppJson([string]$name) {
@@ -570,7 +855,7 @@ function Set-Pdf([string]$path) {
         return
     }
     $picked = (Resolve-Path -LiteralPath $path).Path
-    if ($picked -ne $script:pdfPath) { Set-Toc '' }     # 앞 책의 목차가 따라오면 안 된다
+    if ($picked -ne $script:pdfPath) { Set-Toc ''; Set-Hot @() }     # 앞 책의 것이 따라오면 안 된다
     $script:pdfPath = $picked
     $txtPdf.Text = [IO.Path]::GetFileName($script:pdfPath)
     $txtPdf.ForeColor = [System.Drawing.Color]::Black
@@ -595,23 +880,17 @@ $form.Add_DragEnter({
 })
 $form.Add_DragDrop({
     $files = $_.Data.GetData([System.Windows.Forms.DataFormats]::FileDrop)
-    if ($files -and $files.Count -gt 0) { Set-Pdf $files[0] }
+    if (-not $files -or $script:proc) { return }        # 만드는 중에는 바꾸지 않는다
+    if ($files[0] -match '\.(svg|png|jpe?g|webp)$') { Test-LogoSvg $files[0]; Set-Logo $files[0]; Show-Tab 2 }
+    elseif ($files[0] -match '\.(mp3|m4a|wav)$') { Set-Bgm $files[0]; Show-Tab 3 }
+    else { Set-Pdf $files[0]; Show-Tab 0 }
 })
 
 function Set-Busy([bool]$busy) {
-    $btnPick.Enabled  = -not $busy
+    foreach ($tab in $tabs) { $tab.Pane.Enabled = -not $busy }
     $btnOut.Enabled   = -not $busy
-    $btnToc.Enabled   = -not $busy
-    $chkBack.Enabled  = -not $busy
-    $chkSlide.Enabled = -not $busy
-    $chkSplit.Enabled = -not $busy
+    $btnShelf.Enabled = -not $busy
     Update-Split
-    $txtTitle.Enabled = -not $busy
-    $txtSlug.Enabled  = -not $busy
-    $txtUrl.Enabled   = -not $busy
-    $txtPw.Enabled    = -not $busy
-    $cboFmt.Enabled   = -not $busy
-    $cboMode.Enabled  = -not $busy
     $btnGo.Visible    = -not $busy
     $bar.Visible      = $busy
 }
@@ -654,8 +933,6 @@ $timer.Add_Tick({
         Set-Busy $false
 
         if ($code -eq 0) {
-            $bar.Visible = $true
-            $bar.Value = 100
             $pages = ''
             if ($log -match '페이지\s*:\s*(\d+)쪽') { $pages = $Matches[1] + '쪽 · ' }
             $zip = Join-Path $outRoot ($txtSlug.Text + '.zip')
@@ -668,13 +945,15 @@ $timer.Add_Tick({
                 Say "완성되었습니다 (비밀번호 잠금).   $pages$size`r`nZIP 파일과 비밀번호를 따로 전달하세요. 비밀번호는 꼭 적어 두세요."
             }
             if ($log -match '목차 정보가 없습니다') {
-                Say ((($lblStatus.Text -split "`r`n")[0]) + "`r`n※ 목차를 찾지 못했습니다. «⑨ 목차 넣기»에서 넣고 다시 만들 수 있습니다.")
+                Say ((($lblStatus.Text -split "`r`n")[0]) + "`r`n※ 목차를 찾지 못했습니다. «꾸미기» 탭에서 넣고 다시 만들 수 있습니다.")
+            }
+            if ($log -match '읽을글자없음: (\d+)/(\d+)') {
+                Say ((($lblStatus.Text -split "`r`n")[0]) + "`r`n※ $($Matches[2])쪽 중 $($Matches[1])쪽은 글자가 없어 읽지 못합니다(윤곽선 PDF). 녹음 파일을 쓰세요.")
             }
             $btnOpen.Visible = $true
             $btnView.Visible = $true
             $btnAgain.Visible = $true
         } else {
-            $bar.Visible = $false
             $tail = (Read-Log $errFile)
             if (-not $tail.Trim()) { $tail = $log }
             $tail = ($tail -split "`n" | Where-Object { $_.Trim() } | Select-Object -Last 6) -join "`r`n"
@@ -735,7 +1014,8 @@ $script:tocText = ''
 function Set-Toc([string]$text) {
     $script:tocText = $text.Trim()
     $n = @($script:tocText -split "`n" | Where-Object { $_ -match '^\s*\d' }).Count
-    $btnToc.Text = if ($n) { "⑨ 목차 $n`개 넣음 ✓" } else { '⑨ 목차 넣기 (선택)' }
+    $btnToc.Text = if ($n) { "목차 $n`개 넣음 ✓" } else { '목차 넣기' }
+    Update-Summary
 }
 
 function Read-Toc([string]$pages) {
@@ -893,6 +1173,7 @@ $btnGo.Add_Click({
     $url = $txtUrl.Text.Trim()
     if ($url -and $url -notmatch '^[a-zA-Z][a-zA-Z0-9+.-]*://') { $url = "https://$url" }
     if ($url -and $url -notmatch '^https?://[^\s"/]+\.[^\s"]+$') {
+        Show-Tab 4
         [System.Windows.Forms.MessageBox]::Show(
             "올릴 주소를 확인해 주세요.`r`n예) https://도메인/ebook/vol1/`r`n`r`n아직 모르면 비워 두어도 됩니다.",
             '이북 만들기', 'OK', 'Information') | Out-Null
@@ -902,8 +1183,42 @@ $btnGo.Add_Click({
 
     $pw = $txtPw.Text.Trim()
     if ($pw -and $pw.Length -lt 4) {
+        Show-Tab 4
         [System.Windows.Forms.MessageBox]::Show(
             "비밀번호는 4자 이상으로 적어 주세요.`r`n잠그지 않으려면 비워 두면 됩니다.",
+            '이북 만들기', 'OK', 'Information') | Out-Null
+        return
+    }
+
+    if ($script:logoPath -and -not (Test-Path -LiteralPath $script:logoPath)) {
+        Show-Tab 2
+        [System.Windows.Forms.MessageBox]::Show(
+            "로고 파일을 찾을 수 없습니다. 다시 고르거나 빼 주세요.`r`n$($script:logoPath)",
+            '이북 만들기', 'OK', 'Information') | Out-Null
+        return
+    }
+
+    if ($script:hot -and $script:hotArgs -ne ((Get-PageArgs) -join ' ')) {
+        Show-Tab 2
+        [System.Windows.Forms.MessageBox]::Show(
+            "링크·영상을 넣은 뒤에 쪽 나누기 설정이 바뀌어 자리가 어긋날 수 있습니다.`r`n«링크·영상 넣기»를 다시 열어 자리를 확인하고 «이대로 넣기»를 눌러 주세요.",
+            '이북 만들기', 'OK', 'Information') | Out-Null
+        return
+    }
+
+    $wrong = if ($script:bgmPath -and -not (Test-Path -LiteralPath $script:bgmPath)) { "배경음악 파일을 찾을 수 없습니다. 다시 고르거나 빼 주세요.`r`n$($script:bgmPath)" }
+             elseif ($cboRead.SelectedIndex -eq 2 -and -not ($script:readDir -and (Test-Path -LiteralPath $script:readDir))) { '읽어주기에 쓸 녹음 폴더를 골라 주세요.' }
+    if ($wrong) {
+        Show-Tab 3
+        [System.Windows.Forms.MessageBox]::Show($wrong, '이북 만들기', 'OK', 'Information') | Out-Null
+        return
+    }
+
+    # 이북을 만들 때 폴더를 비우므로, 책장 폴더와 이름이 같으면 안의 책까지 모두 사라진다
+    if (Test-Path -LiteralPath (Join-Path $outRoot "$slug\shelf.json")) {
+        Show-Tab 0
+        [System.Windows.Forms.MessageBox]::Show(
+            "'$slug' 은(는) 책장이 쓰고 있는 폴더 이름입니다.`r`n이북의 폴더 이름을 다르게 적어 주세요.",
             '이북 만들기', 'OK', 'Information') | Out-Null
         return
     }
@@ -932,12 +1247,22 @@ $btnGo.Add_Click({
                 '--title', "`"$title`"", '--format', $fmt, '--clean', '--zip',
                 '--mode', @('high', 'medium', 'light')[$cboMode.SelectedIndex])
     if ($url) { $pyArgs += @('--deploy-url', "`"$url`"") }
+    if ($script:logoPath) { $pyArgs += @('--logo', "`"$($script:logoPath)`"") }
     if ($chkSlide.Checked) { $pyArgs += @('--view', 'slide') }
+    if ($script:bgmPath) { $pyArgs += @('--bgm', "`"$($script:bgmPath)`"") }
+    if ($chkFlip.Checked) { $pyArgs += '--flip-sound' }
+    if ($cboRead.SelectedIndex -eq 1) { $pyArgs += '--read-aloud' }
+    if ($cboRead.SelectedIndex -eq 2) { $pyArgs += @('--read-dir', "`"$($script:readDir.TrimEnd('\'))`"") }
     $pyArgs += Get-PageArgs
     if ($script:tocText) {
         $tocFile = Join-Path $env:TEMP 'pdf2ebook-toc.txt'
         [IO.File]::WriteAllText($tocFile, $script:tocText, (New-Object Text.UTF8Encoding($false)))
         $pyArgs += @('--toc-text', "`"$tocFile`"")
+    }
+    if ($script:hot) {
+        $hotFile = Join-Path $env:TEMP 'pdf2ebook-hot.json'
+        [IO.File]::WriteAllText($hotFile, (ConvertTo-Json -InputObject @($script:hot) -Depth 4), (New-Object Text.UTF8Encoding($false)))
+        $pyArgs += @('--hotspots', "`"$hotFile`"")
     }
     # 비밀번호는 명령줄에 적으면 다른 프로그램에 보이므로 환경변수로 넘기고 바로 지운다
     if ($pw) { $pyArgs += '--lock'; $env:EBOOK_PASSWORD = $pw }
@@ -954,12 +1279,18 @@ $btnOpen.Add_Click({
     if ($script:outDir) { Start-Process explorer.exe $outRoot }
 })
 
-$btnView.Add_Click({
-    if (-not $script:outDir) { return }
+# 결과 폴더 안의 이북·책장을 브라우저로 연다
+function Open-Preview([string]$target) {
+    if (-not $target) { return }
+    # 결과 폴더를 통째로 띄우고 책마다 다른 주소로 연다. 책 하나만 띄우면 다음 책을
+    # 만들어도 앞 책이 열리고, 메모·북마크도 책끼리 섞인다.
+    $dir = Split-Path $target -Parent
+    $url = "http://localhost:8765/$(Split-Path $target -Leaf)/"
     if ($script:srv -and -not $script:srv.HasExited) {
-        Start-Process 'http://localhost:8765/'
-        return
+        if ($script:srvDir -eq $dir) { Start-Process $url; return }
+        try { $script:srv.Kill(); $script:srv.WaitForExit(2000) | Out-Null } catch {}
     }
+    $script:srvDir = $dir
     # 이북은 웹 서버로 열어야 한다 (파일을 그냥 더블클릭하면 동작하지 않는다)
     #
     # --bind 127.0.0.1 을 반드시 붙일 것. 이게 없으면 파이썬이 모든 네트워크
@@ -967,11 +1298,12 @@ $btnView.Add_Click({
     # 아직 공개하지 않은 원고를 그대로 들여다볼 수 있다.
     $script:srv = Start-Process -FilePath $script:py -WindowStyle Hidden -PassThru `
         -ArgumentList @('-m', 'http.server', '8765', '--bind', '127.0.0.1',
-                        '--directory', "`"$($script:outDir)`"")
+                        '--directory', "`"$($dir.TrimEnd('\'))`"")
     Start-Sleep -Milliseconds 700
-    Start-Process 'http://localhost:8765/'
+    Start-Process $url
     Say '미리 보기 창을 열었습니다.  이 창을 닫으면 미리 보기도 함께 꺼집니다.'
-})
+}
+$btnView.Add_Click({ Open-Preview $script:outDir })
 
 $btnAgain.Add_Click({
     $script:pdfPath = $null
@@ -982,14 +1314,18 @@ $btnAgain.Add_Click({
     $txtUrl.Text = ''
     $txtPw.Text = ''
     Set-Toc ''
+    Set-Hot @()
+    Set-Logo ''
+    Set-Bgm ''
+    Set-ReadDir ''
+    $cboRead.SelectedIndex = 0
+    $chkFlip.Checked = $false
     $chkBack.Checked = $false
     $chkSlide.Checked = $false
     $chkSplit.Checked = $false
     $cboCols.SelectedIndex = 0
     $txtOrder.Text = ''
-    $bar.Visible = $false
-    $bar.Value = 0
-    $btnGo.Visible = $true
+    Show-Tab 0
     $btnOpen.Visible = $false; $btnView.Visible = $false; $btnAgain.Visible = $false
     Say ''
 })
@@ -1005,6 +1341,16 @@ $form.Add_FormClosing({
         try { $script:proc.Kill() } catch {}
     }
 })
+
+. (Join-Path $root 'shelf-gui.ps1')
+. (Join-Path $root 'hotspot-gui.ps1')
+
+Set-Toc ''
+Set-Hot @()
+Set-Logo ''
+Set-Bgm ''
+Set-ReadDir ''
+Show-Tab 0
 
 # 명령줄로 PDF를 넘겨받았으면 (파일을 아이콘에 끌어다 놓은 경우) 바로 채운다
 if ($args.Count -gt 0 -and $args[0]) { Set-Pdf $args[0] }

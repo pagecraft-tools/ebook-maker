@@ -95,6 +95,7 @@ html, body {
   transition: background .15s, color .15s;
   -webkit-tap-highlight-color: transparent;
 }
+.tool[hidden] { display: none; }
 .tool:hover, .tool:focus-visible { background: #2e323a; color: var(--fg); outline: none; }
 .tool[aria-expanded="true"] { background: var(--accent); color: #fff; }
 .tool svg {
@@ -102,6 +103,10 @@ html, body {
   fill: none; stroke: currentColor; stroke-width: 1.8;
   stroke-linecap: round; stroke-linejoin: round;
 }
+
+/* 책장으로 돌아가기: 다른 아이콘과 구별되게 바탕을 깐다 */
+#btn-shelf { margin-right: 6px; background: #343943; color: var(--fg); }
+#btn-shelf:hover, #btn-shelf:focus-visible { background: var(--accent); color: #fff; }
 
 /* 자동 넘김 중 (아이콘 자체는 JS가 갈아 끼운다) */
 #app.playing #btn-play { background: var(--accent); color: #fff; }
@@ -111,8 +116,8 @@ html, body {
 #btn-bookmark.on svg { fill: currentColor; }
 
 /* 쪽 링크 공유: 두 쪽이 펼쳐져 있을 때 어느 쪽인지 고르는 작은 메뉴 */
-.share { position: relative; flex: none; }
-#share-menu {
+.share, .sound { position: relative; flex: none; }
+#share-menu, #sound-menu {
   position: absolute;
   top: calc(100% + 8px);
   right: 0;
@@ -122,8 +127,8 @@ html, body {
   background: var(--bg-soft);
   box-shadow: 0 8px 24px rgba(0,0,0,.45);
 }
-#share-menu[hidden] { display: none; }
-#share-menu button {
+#share-menu[hidden], #sound-menu[hidden] { display: none; }
+#share-menu button, #sound-menu button {
   display: block;
   width: 100%;
   padding: 8px 14px;
@@ -136,7 +141,23 @@ html, body {
   white-space: nowrap;
   cursor: pointer;
 }
-#share-menu button:hover, #share-menu button:focus-visible { background: #2e323a; outline: none; }
+#share-menu button:hover, #share-menu button:focus-visible,
+#sound-menu button:hover, #sound-menu button:focus-visible { background: #2e323a; outline: none; }
+
+/* 소리: 켜고 끄는 줄 */
+#btn-sound.on { background: var(--accent); color: #fff; }
+#sound-menu { width: 224px; letter-spacing: -.03em; }
+#sound-menu button { display: flex; align-items: center; justify-content: space-between; padding: 10px 12px; }
+#sound-menu i { position: relative; width: 34px; height: 20px; flex: none; border-radius: 10px; background: #4a505b; transition: background .15s; }
+#sound-menu i::after {
+  content: ""; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px;
+  border-radius: 50%; background: #fff; transition: transform .15s;
+}
+#sound-menu [aria-checked="true"] i { background: var(--accent); }
+#sound-menu [aria-checked="true"] i::after { transform: translateX(14px); }
+#sound-menu p { margin: -4px 12px 8px; color: var(--fg-dim); font-size: 12px; }
+#sound-vol { display: block; width: calc(100% - 24px); margin: 2px 12px 10px; accent-color: var(--accent); }
+#sound-vol:disabled { opacity: .35; }
 
 #zoom-level {
   min-width: 46px;
@@ -298,6 +319,18 @@ html, body {
   transition: background .15s;
 }
 .linklayer a:hover { background: rgba(79,156,249,.22); }
+.linklayer a.video { container-type: size; }
+.linklayer a.video:hover { background: none; }
+.linklayer a.video img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.linklayer a.video svg {
+  position: absolute; left: 50%; top: 50%;
+  width: clamp(26px, 34cqmin, 76px); height: clamp(26px, 34cqmin, 76px);
+  padding: clamp(5px, 7cqmin, 16px); box-sizing: border-box;
+  transform: translate(-50%, -50%);
+  border-radius: 50%; background: rgba(0,0,0,.66); fill: #fff;
+  transition: background .15s;
+}
+.linklayer a.video:hover svg, .linklayer a.video:focus-visible svg { background: var(--accent); }
 
 /* 검색 하이라이트 */
 .hl { position: absolute; inset: 0; z-index: 5; pointer-events: none; }
@@ -309,6 +342,7 @@ html, body {
   border-radius: 2px;
   animation: pop .45s ease;
 }
+.hl i.say { background: rgba(255, 214, 0, .3); box-shadow: 0 0 0 3px rgba(255, 214, 0, .3); animation: none; }
 @keyframes pop { from { transform: scale(1.5); opacity: 0; } }
 
 /* 좌우 화살표 */
@@ -441,10 +475,10 @@ html, body {
 }
 .panel-body .sec:first-child { margin-top: 0; }
 
-/* 북마크 목록 */
-#bm-list { margin: 0 0 4px; padding: 0; list-style: none; }
-#bm-list li { display: flex; align-items: center; gap: 4px; }
-#bm-list .go {
+/* 북마크·메모 목록 */
+.mark-list { margin: 0 0 4px; padding: 0; list-style: none; }
+.mark-list li { display: flex; align-items: center; gap: 4px; }
+.mark-list .go {
   flex: 1;
   padding: 8px 10px;
   border: 0; border-radius: 7px;
@@ -454,8 +488,8 @@ html, body {
   text-align: left;
   cursor: pointer;
 }
-#bm-list .go:hover { background: #2b2f37; }
-#bm-list .del {
+.mark-list .go:hover { background: #2b2f37; }
+.mark-list .del {
   width: 28px; height: 28px;
   flex: none;
   padding: 0;
@@ -465,11 +499,66 @@ html, body {
   font: inherit;
   cursor: pointer;
 }
-#bm-list .del:hover { background: #2b2f37; color: var(--fg); }
-#bm-list .empty {
+.mark-list .del:hover { background: #2b2f37; color: var(--fg); }
+.mark-list .empty {
   padding: 6px 4px 10px;
   color: var(--fg-dim);
   font-size: 12.5px;
+}
+
+/* 메모 */
+#btn-memo.on:not([aria-expanded="true"]) { color: #ffd54a; }
+.memo-box { padding: 10px; border-bottom: 1px solid var(--line); flex: none; }
+.memo-box p { margin: 6px 2px 0; color: var(--fg-dim); font-size: 12px; word-break: keep-all; }
+#memo-pages { display: flex; gap: 6px; margin-bottom: 8px; }
+#memo-pages button {
+  padding: 5px 14px;
+  border: 1px solid var(--line); border-radius: 999px;
+  background: transparent;
+  color: var(--fg-dim);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+#memo-pages button[aria-pressed="true"] { border-color: var(--accent); color: var(--fg); }
+#memo-text {
+  display: block;
+  width: 100%;
+  height: 150px;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--chrome);
+  color: var(--fg);
+  font: inherit;
+  font-size: 16px;              /* 16px보다 작으면 아이폰이 입력할 때 화면을 확대한다 */
+  resize: vertical;
+}
+#memo-text:focus { outline: none; border-color: var(--accent); }
+#memo-list .go { min-width: 0; }
+#memo-list .go b { display: block; font-size: 12px; color: var(--accent); }
+#memo-list .go span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+/* 메모가 있는 쪽의 표시 */
+.memo-mark {
+  position: absolute;
+  top: 0; right: 5%;
+  width: 24px; height: 30px;
+  padding: 0; border: 0;
+  background: #ffc928;
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 76%, 0 100%);
+  cursor: pointer;
+}
+.memo-mark:hover, .memo-mark:focus-visible { background: #ffb300; outline: none; }
+@media (min-width: 821px) {
+  #app.memo-open #stage, #app.memo-open #pager { margin-left: var(--panel-w); }
+  #app.panel-open.memo-open #scrim { opacity: 0; pointer-events: none; }
 }
 
 /* 목차 */
@@ -626,12 +715,18 @@ html, body {
 @media (max-width: 560px) {
   #zoom-level { display: none; }
   #thumb-grid { grid-template-columns: 1fr 1fr 1fr; }
-  /* 버튼이 열 개라 좁은 폰에서는 조금 줄여야 한 줄에 들어간다 */
+  /* 버튼이 많아 좁은 폰에서는 한 줄에 다 안 들어간다. 확대·축소는 손가락으로
+     벌리거나 두 번 두드리면 되므로 버튼을 빼고, 나머지도 조금 줄인다 */
+  #btn-zoom-in, #btn-zoom-out { display: none; }
   #bar { padding: 0 6px; gap: 4px; }
   .tool { width: 32px; height: 32px; }
   .tool svg { width: 18px; height: 18px; }
 }
 @media (max-width: 359px) { .tool { width: 28px; } }
+/* 좁은 폰에서 소리 버튼까지 넣으면 넘친다. 폰에서 거의 쓰지 않는 인쇄 버튼을 뺀다 */
+@media (max-width: 400px) { #app.has-sound #btn-print { display: none; } }
+/* 책장 버튼이 하나 더 있는 만큼 자리를 줄인다 */
+@media (max-width: 359px) { #btn-shelf { margin-right: 0; } #app.in-shelf .tool { width: 27px; } }
 
 /* ----------------------------------------------------------------- 인쇄 */
 
@@ -664,6 +759,45 @@ html, body {
   #printarea img:last-child { break-after: auto; page-break-after: auto; }
   @page { margin: 8mm; }
 }
+
+/* --------------------------------------------------------------- 시작 로고 */
+
+#intro {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: opacity .35s;
+}
+#intro img {
+  max-width: min(420px, 62vw);
+  max-height: 38vh;
+  opacity: 0;
+  transition: opacity .4s;
+}
+#intro.show img { opacity: 1; }
+#intro.out { opacity: 0; pointer-events: none; }
+
+/* ----------------------------------------------------------------- 영상 창 */
+
+#video {
+  --w: min(94vw, 1100px, calc((100dvh - 90px) * 16 / 9));
+  position: fixed; inset: 0; z-index: 75;
+  display: grid; place-content: center; justify-items: center;
+  background: rgba(8,9,12,.86);
+  letter-spacing: -.03em;
+}
+#video.tall { --w: min(94vw, 460px, calc((100dvh - 90px) * 9 / 16)); }
+#video .frame { position: relative; width: var(--w); aspect-ratio: 16 / 9; background: #000; }
+#video.tall .frame { aspect-ratio: 9 / 16; }
+#video iframe, #video video { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+#video .frame p { position: absolute; inset: 0; display: grid; place-content: center; margin: 0; color: #c8ccd4; }
+#video .foot { display: flex; align-items: center; justify-content: space-between; width: var(--w); padding-top: 8px; }
+#video .foot button { margin-left: auto; padding: 9px 14px; border: 0; border-radius: 6px; background: #343943; color: #fff; font: inherit; cursor: pointer; }
+#video .foot button:hover, #video .foot button:focus-visible { background: var(--accent); outline: none; }
+#video .foot a { color: #c8ccd4; font-size: 13px; }
 
 /* ------------------------------------------------------------ 비밀번호 잠금 */
 

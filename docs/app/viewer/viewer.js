@@ -277,10 +277,19 @@ function setSlot(slot, p, tier) {
     const [x0, y0, x1, y1] = l.box;
     a.style.cssText =
       `left:${x0 * 100}%;top:${y0 * 100}%;width:${(x1 - x0) * 100}%;height:${(y1 - y0) * 100}%`;
-    if (l.uri) { a.href = l.uri; a.target = "_blank"; a.rel = "noopener noreferrer"; }
+    if (l.video) {
+      a.className = "video";
+      a.href = "#";
+      a.setAttribute("aria-label", "영상 재생");
+      a.innerHTML = '<svg viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z"/></svg>';
+      if (l.video.poster) showPoster(a, l.video.poster);
+      a.onclick = (e) => { e.preventDefault(); openVideo(l.video, a); };
+    } else if (l.uri) { a.href = l.uri; a.target = "_blank"; a.rel = "noopener noreferrer"; }
     else { a.href = "#p=" + l.page; a.onclick = (e) => { e.preventDefault(); goToPage(l.page); }; }
     linklayer.appendChild(a);
   }
+  markMemo(slot);
+  if (readMark && readMark.p === p) markReading(p, readMark.boxes);      // 메모를 열어 책을 다시 그려도 남긴다
 }
 
 function render(instant) {
@@ -357,6 +366,7 @@ async function goToSpread(idx) {
   setNavDisabled(true);
   if (!slideView()) book.classList.add("flipping");   // 넘기는 동안만 3D 공간을 연다
 
+  playFlip();
   if (slideView()) {
     await slideToPage(to[1], forward);
     cur = idx;
@@ -620,6 +630,7 @@ let playTimer = 0;
 
 /** 자동 넘김을 켜고 끈다. 마지막 쪽에 닿으면 스스로 멈춘다. */
 function setPlaying(on) {
+  if (on && reading) setReading(false);
   clearInterval(playTimer);
   playTimer = 0;
   if (on && spreads.length > 1) {
@@ -648,6 +659,581 @@ function togglePlay() {
 }
 // 사용자가 직접 넘기거나 확대하면 자동 넘김은 비켜 준다
 const stopPlaying = () => { if (playTimer) setPlaying(false); };
+
+/* -------------------------------------------------------------------- 소리 */
+
+/* 배경음악 · 넘김 소리 · 읽어주기. 이북에 넣은 것만 메뉴에 나오고 따로따로 끌 수 있다.
+   어떤 소리를 넣었는지는 manifest의 sound에 있다(pdf2ebook.py add_sound).
+
+   브라우저는 사람이 화면을 누르기 전에는 소리를 막는다. 그래서 배경음악은 책을 처음
+   누르거나 넘길 때 시작된다. */
+const SOUND_KEY = "pdf2ebook:sound:" + location.pathname;
+const AUDIO_TYPE = { mp3: "audio/mpeg", m4a: "audio/mp4", wav: "audio/wav" };
+const SILENT = "data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQIAAACAgA==";
+const ICON_SOUND = "M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9.2a4 4 0 0 1 0 5.6M18 6.6a7.6 7.6 0 0 1 0 10.8";
+const ICON_MUTE  = "M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM16 9.5l5 5M21 9.5l-5 5";
+
+let videoBox = null;             // 열려 있는 영상 창
+let sound = null;                // 보는 사람이 고른 상태 {bgm, flip, vol}. 소리가 없는 이북이면 null
+let bgm = null;                  // 배경음악 <audio>
+let actx = null;                 // 넘김 소리
+let reading = false;
+let readMark = null;             // 지금 표시해 둔 줄
+let held = false;                // 읽는 중에 메모·영상 등을 열어 잠시 멈춘 상태
+let readPage = 0;                // 지금 읽는 쪽. 쪽을 넘기는 사이에는 0
+let readChunk = 0;               // 음성으로 읽을 때 몇 번째 토막인지
+let readRun = 0;                 // 새로 읽기 시작할 때마다 1씩 늘려 앞의 것을 멈춘다
+let readAudio = null, readBlob = "", utter = null;
+let endVoice = () => {};         // 기다리고 있는 «다 읽었음»을 끝낸다
+
+const shownPages = () => (spreads[cur] || []).filter(Boolean).sort((a, b) => a - b);
+
+async function soundURL(key, info) {
+  if (!lockKey) return `./${key}.${info.ext}?v=${info.v}`;
+  const data = await unseal(key, await loadSealed(key, `./${key}.js?v=${lockRev}`));
+  return URL.createObjectURL(new Blob([data], { type: AUDIO_TYPE[info.ext] }));
+}
+
+/* 배경음악 */
+const bgmVolume = () => sound.vol * (reading && !held ? 0.3 : 1);     // 읽는 동안은 작게
+
+async function playBgm() {
+  const want = () => bgm && sound.bgm && !document.hidden && !videoBox;
+  if (!want()) return;
+  try {
+    if (!bgm.dataset.ready) {
+      bgm.dataset.ready = "1";
+      bgm.src = await soundURL("sound/bgm", M.sound.bgm);
+    }
+    bgm.volume = bgmVolume();
+    if (want()) await bgm.play();
+  } catch {}                     // 아직 화면을 누르지 않았다. 누르면 다시 부른다
+}
+
+/* 넘김 소리 — 종이가 스치는 소리를 그 자리에서 만든다. 소리 파일이 없으니 저작권도 없다. */
+function flipNoise(ctx, at) {
+  const len = 0.52, n = Math.floor(ctx.sampleRate * len);
+  const buf = ctx.createBuffer(1, n, ctx.sampleRate);
+  const d = buf.getChannelData(0);
+  let grain = 1;
+  for (let i = 0; i < n; i++) {
+    if (i % 90 === 0) grain = 0.45 + Math.random() * 0.55;   // 결이 있어야 바람 소리로 안 들린다
+    d[i] = (Math.random() * 2 - 1) * grain;
+  }
+  const src = ctx.createBufferSource();
+  src.buffer = buf;
+  const band = ctx.createBiquadFilter();
+  band.type = "bandpass";
+  band.Q.value = 0.7;
+  band.frequency.setValueAtTime(900, at);
+  band.frequency.exponentialRampToValueAtTime(3400, at + 0.2);
+  band.frequency.exponentialRampToValueAtTime(1300, at + len);
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.0001, at);
+  g.gain.exponentialRampToValueAtTime(0.32, at + 0.13);
+  g.gain.exponentialRampToValueAtTime(0.12, at + 0.3);
+  g.gain.exponentialRampToValueAtTime(0.0001, at + len);
+  src.connect(band).connect(g).connect(ctx.destination);
+  src.start(at);
+}
+
+function playFlip() {
+  if (!sound || !sound.flip || !M.sound.flip) return;
+  try {
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    const asked = performance.now();
+    actx.resume().then(() => {
+      // 소리가 막혀 있다가 한참 뒤에 풀리면 지나간 넘김 소리가 난데없이 난다
+      if (performance.now() - asked < 300) flipNoise(actx, actx.currentTime + 0.02);
+    }).catch(() => {});
+  } catch {}
+}
+
+/* 읽어주기 */
+
+/** 지금 나는 목소리를 끊는다. */
+function hush() {
+  if (window.speechSynthesis) speechSynthesis.cancel();
+  if (readAudio) readAudio.pause();
+  markReading();
+  endVoice();
+}
+
+/** 녹음 파일로 읽는다. 이 쪽의 녹음이 없으면 false. */
+async function playRecording(p, alive) {
+  const info = M.sound.read.pages[p];
+  if (!info) return false;
+  const url = await soundURL("sound/read/" + p, info);
+  if (!alive()) return false;
+  if (readBlob) URL.revokeObjectURL(readBlob);
+  readBlob = lockKey ? url : "";
+  const done = new Promise((r) => {
+    endVoice = () => r(true);
+    readAudio.onended = () => r(true);
+    readAudio.onerror = () => r(false);
+  });
+  readAudio.src = url;
+  if (!held) readAudio.play().catch(() => {});       // 멈춘 사이에 받아졌으면 이어 읽을 때 튼다
+  return done;
+}
+
+/* 읽을 차례와 쉼 — PDF에는 "여기까지가 한 항목"이라는 표시가 없어 글자가 놓인 자리로 가른다.
+ *
+ *   낱말 → 조각(한 줄에서 넓게 벌어지지 않은 만큼) → 줄(왼쪽 이름 + 오른쪽 값) → 묶음(항목 하나)
+ *
+ * 묶음 사이는 길게, 줄 사이는 짧게 쉰다. 단이 나뉜 쪽은 왼쪽 단을 다 읽고 오른쪽 단으로 간다. */
+const PAUSE = { sentence: 250, line: 450, item: 1300 };
+
+const joinBox = (a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])];
+
+/** 쪽의 낱말을 묶음으로 나눈다. 묶음 = { box, lines: [{ text, boxes }] } */
+function readingBlocks(p) {
+  const words = ((searchData && searchData[p - 1]) || { words: [] }).words;
+  const ratio = M.aspect || 1.414;                // 세로 길이를 가로 길이 단위로 바꾼다
+  const segs = [];
+  let seg = null;
+  for (const [x0, y0, x1, y1, raw] of words) {
+    const w = raw.replace(/[\s\u0000-\u001f]+/g, "");   // «가  격»처럼 벌려 쓴 낱말은 붙인다
+    if (!w || y1 <= y0) continue;
+    const h = y1 - y0;
+    const same = seg && Math.min(y1, seg.box[3]) - Math.max(y0, seg.box[1]) > Math.min(h, seg.h) * .5;
+    const gap = seg && x0 - seg.box[2];
+    if (same && gap > -h * ratio && gap < h * ratio * .9) {
+      seg.words.push(w);
+      seg.box = joinBox(seg.box, [x0, y0, x1, y1]);
+    } else {
+      seg = { words: [w], box: [x0, y0, x1, y1], h, first: x1 - x0 };
+      segs.push(seg);
+    }
+  }
+  segs.forEach((s) => {
+    const apart = s.words.length > 1 && (s.words.every((w) => /^\d$/.test(w))
+      || (s.words.length < 5 && s.words.every((w) => /^[가-힣]$/.test(w))));
+    s.text = s.words.join(apart ? "" : " ");
+  });
+  const body = segs.filter((s, n) => {
+    if (s.text === String(p) && (s.box[1] > .9 || s.box[3] < .1)) return false;      // 지면에 찍힌 쪽 번호
+    // 그림자 효과로 같은 글자를 겹쳐 찍어 둔 것은 한 번만 읽는다
+    return !segs.slice(0, n).some((o) => o.text === s.text
+      && Math.abs(o.box[0] - s.box[0]) < .02 && Math.abs(o.box[1] - s.box[1]) < s.h * .6);
+  });
+
+  const blocks = [];
+  let block = null, prev = null;
+  body.forEach((s, n) => {
+    const pb = prev && prev.box, low = prev && Math.min(prev.h, s.h);
+    const beside = prev && Math.min(pb[3], s.box[3]) - Math.max(pb[1], s.box[1]) > low * .5
+      && s.box[0] >= pb[2] && s.box[0] - pb[2] < .2;
+    const drop = prev && s.box[1] - pb[1];
+    const nextSeg = body[n + 1];                  // 번호만 있는 줄 아래 제목이 오면 새 항목이다
+    const numbered = /^\d{1,2}$/.test(s.text) && nextSeg
+      && Math.abs(nextSeg.box[0] - s.box[0]) < .01 && nextSeg.box[1] > s.box[1] + s.h * .5;
+    const under = prev && !numbered && drop > 0 && drop < Math.max(prev.h, s.h) * 2.4
+      && s.box[0] < block.box[2] && s.box[2] > block.box[0];
+    const line = { text: s.text, boxes: [s.box] };
+
+    if (beside) {                                 // 이름 옆의 값: «가격, 10,000원»
+      const last = block.lines[block.lines.length - 1];
+      last.text += (/[,.:·]$/.test(last.text) ? " " : ", ") + s.text;
+      last.boxes.push(s.box);
+    } else if (under) {
+      // 줄이 꽉 차서 넘어온 것이면 앞줄에 잇는다. 그 단에서 가장 긴 줄을 단의 너비로 본다
+      const mates = body.slice(Math.max(0, n - 12), n + 12)
+        .filter((o) => Math.abs(o.box[0] - pb[0]) < .01 && Math.abs(o.h - prev.h) < prev.h * .2);
+      const right = Math.max(...mates.map((o) => o.box[2]));
+      const full = pb[2] + s.first + low * ratio * .3 >= right - .002
+        && pb[2] - pb[0] > prev.h * ratio * 8;
+      const centered = Math.abs((pb[0] + pb[2]) - (s.box[0] + s.box[2])) < .02;
+      const wraps = Math.abs(prev.h - s.h) < low * .2 && !/[.!?。…]$/.test(prev.text)
+        && drop < s.h * 1.95 && full && (centered || (s.box[0] - pb[0] < .01 && pb[0] - s.box[0] < s.h * ratio * 2.2));
+      if (wraps) {
+        const last = block.lines[block.lines.length - 1];
+        last.text += " " + s.text;
+        last.boxes.push(s.box);
+      } else block.lines.push(line);
+    } else {
+      block = { box: s.box, lines: [line] };
+      blocks.push(block);
+    }
+    block.box = joinBox(block.box, s.box);
+    prev = s;
+  });
+  return columnOrder(blocks);
+}
+
+/** 묶음을 사람이 읽는 차례로 늘어놓는다. PDF에 담긴 차례는 만든 순서라 뒤 항목이 앞설 수 있다. */
+function columnOrder(blocks) {
+  if (blocks.length < 2) return blocks;
+  const split = (list, lo, hi, gap) => {          // 한 방향으로 빈틈이 있는 곳마다 자른다
+    const out = [];
+    let end = -9;
+    for (const b of [...list].sort((a, c) => a.box[lo] - c.box[lo])) {
+      if (b.box[lo] > end + gap) out.push([]);
+      out[out.length - 1].push(b);
+      end = Math.max(end, b.box[hi]);
+    }
+    return out;
+  };
+  const rows = split(blocks, 1, 3, -.002);
+  const out = [];
+  for (let i = 0; i < rows.length;) {
+    let j = rows.length, cols = null;
+    for (; j > i; j--) {                          // 단이 이어지는 데까지 한꺼번에 본다
+      cols = split(rows.slice(i, j).flat(), 0, 2, .012);
+      if (cols.length > 1) break;
+    }
+    if (j > i) { for (const c of cols) out.push(...columnOrder(c)); i = j; }
+    else out.push(...rows[i++]);
+  }
+  return out;
+}
+
+/** 읽을 토막들 [{ text, pause(읽은 뒤 쉬는 시간), boxes }]. 길면 크롬이 도중에 멈추므로 짧게 자른다. */
+function speechParts(p) {
+  const out = [];
+  for (const { lines } of readingBlocks(p)) {
+    const own = [];
+    lines.forEach((line, n) => {
+      let t = line.text.replace(/(\d[a-zA-Z가-힣]*)\s*[×✕]\s*(?=\d+[가-힣])/g, "$1 ")       // 100g×3팩 → 100g 3팩
+        .replace(/\s*[×✕]\s*(?=\d)/g, " 곱하기 ");
+      if (/^\d{1,2}$/.test(t) && +t && lines.length > n + 1) t = +t + "번";          // 항목 앞의 번호
+      for (const s of t.match(/.+?(?:[.!?…]+(?=\s|$)|。|$)/g) || []) {
+        let rest = s.trim();
+        while (rest.length > 140) {
+          const at = rest.lastIndexOf(" ", 140);
+          own.push({ text: rest.slice(0, at > 40 ? at : 140), pause: 0, boxes: line.boxes });
+          rest = rest.slice(at > 40 ? at : 140).trim();
+        }
+        if (/[\p{L}\p{N}]/u.test(rest)) own.push({ text: rest, pause: PAUSE.sentence, boxes: line.boxes });
+      }
+      if (own.length) own[own.length - 1].pause = PAUSE.line;
+    });
+    if (own.length) own[own.length - 1].pause = PAUSE.item;
+    out.push(...own);
+  }
+  return out;
+}
+
+/** 지금 읽는 줄에 표시를 한다. */
+function markReading(p, boxes) {
+  readMark = boxes ? { p, boxes } : null;
+  document.querySelectorAll(".hl .say").forEach((e) => e.remove());
+  const slot = boxes && [slotL, slotR].find((s) => +s.dataset.page === p);
+  if (!slot) return;
+  for (const [x0, y0, x1, y1] of boxes) {
+    const i = document.createElement("i");
+    i.className = "say";
+    i.style.cssText = `left:${x0 * 100}%;top:${y0 * 100}%;width:${(x1 - x0) * 100}%;height:${(y1 - y0) * 100}%`;
+    slot.querySelector(".hl").appendChild(i);
+  }
+}
+
+/** 글에 맞는 음성을 고른다. 없으면 null.
+ *
+ *  브라우저 음성 가운데는 글을 음성 회사 서버로 보내 읽는 것이 있다(localService가 false).
+ *  잠긴 이북의 본문이 밖으로 나가면 안 되므로, 그때는 기기 안에서 읽는 음성만 쓴다. */
+async function pickVoice(text) {
+  const synth = window.speechSynthesis;
+  if (!synth) return null;
+  for (let i = 0; i < 15 && !synth.getVoices().length; i++) await wait(100);
+  const lang = /[가-힣]/.test(text) ? "ko" : /[ぁ-んァ-ン]/.test(text) ? "ja" : /[一-龥]/.test(text) ? "zh" : "en";
+  const good = (v) => /natural|premium|enhanced/i.test(v.name) ? 2 : /google/i.test(v.name) ? 1 : 0;
+  const found = synth.getVoices()
+    .filter((v) => v.lang.toLowerCase().startsWith(lang) && (!lockKey || v.localService))
+    .sort((a, b) => good(b) - good(a));
+  return found[0] || null;
+}
+
+/** 한 토막을 읽는다. 음성이 실제로 나오기 시작했으면 true. */
+const speak = (text, voice) => new Promise((r) => {
+  utter = new SpeechSynthesisUtterance(text);      // 밖에 붙들어 두지 않으면 도중에 사라진다
+  utter.voice = voice;
+  utter.lang = voice.lang;
+  let began = false;
+  utter.onstart = () => { began = true; };
+  const t = setTimeout(() => { speechSynthesis.cancel(); r(began); }, 8000 + text.length * 400);
+  endVoice = utter.onend = utter.onerror = () => { clearTimeout(t); r(began); };
+  speechSynthesis.speak(utter);
+});
+
+/** 기기 음성으로 읽는다. 이 쪽에 글자가 없으면 false. */
+async function speakPage(p, from, alive) {
+  await loadSearch();
+  const parts = speechParts(p);
+  if (!parts.length || !alive()) return false;
+  const voice = await pickVoice(parts.map((s) => s.text).join(" "));
+  if (!alive()) return false;
+  if (!voice) {
+    setReading(false);
+    toast("이 기기에는 읽어 줄 음성이 없습니다");
+    return false;
+  }
+  for (readChunk = from; readChunk < parts.length; readChunk++) {
+    const part = parts[readChunk];
+    markReading(p, part.boxes);
+    const began = await speak(part.text, voice);
+    if (!alive()) return true;
+    if (!began) {                          // 그냥 두면 소리 없이 책장만 넘어간다
+      setReading(false);
+      toast("음성이 나오지 않아 멈췄습니다");
+      return false;
+    }
+    if (readChunk < parts.length - 1) await wait(part.pause);
+    if (!alive()) return true;
+  }
+  markReading();
+  return true;
+}
+
+/** 그 쪽을 읽고, 다 읽으면 다음 쪽으로 간다. 펼친 쪽을 다 읽으면 책장을 넘긴다. */
+async function readFrom(p, from = 0) {
+  const run = ++readRun;
+  const alive = () => reading && run === readRun;
+  hush();
+  readPage = p;
+  readChunk = from;
+  const spoke = await (M.sound.read.pages ? playRecording(p, alive) : speakPage(p, from, alive)).catch(() => false);
+  if (!alive()) return;
+  await wait(spoke ? 1300 : 3000);          // 읽을 것이 없는 쪽은 그림을 볼 시간을 준다
+  while (alive() && (animating || held)) await wait(150);
+  if (!alive()) return;
+  const shown = shownPages();
+  const nextPage = shown[shown.indexOf(p) + 1];
+  if (nextPage) { readFrom(nextPage); return; }
+  if (cur >= spreads.length - 1) {
+    setReading(false);
+    toast("끝까지 읽었습니다");
+    return;
+  }
+  readPage = 0;
+  next();                                  // 넘어가면 followReading이 이어서 읽는다
+}
+
+/** 쪽이 바뀌면(직접 넘겼든 저절로 넘어갔든) 보이는 쪽부터 읽는다. */
+let followTimer = 0;
+function followReading() {
+  if (!reading || held || animating || shownPages().includes(readPage)) return;
+  readRun++;
+  hush();
+  readPage = shownPages()[0];
+  clearTimeout(followTimer);
+  followTimer = setTimeout(() => { if (reading) readFrom(shownPages()[0]); }, 250);
+}
+
+/** 메모·영상 등을 여는 동안 잠시 멈춘다. 읽던 줄의 표시는 남겨 둔다. */
+function holdReading(tell) {
+  if (!reading || held) return;
+  held = true;
+  clearTimeout(followTimer);
+  if (M.sound.read.pages) readAudio.pause();
+  else {                                   // 음성의 일시정지는 기기마다 달라, 끊고 그 줄부터 다시 읽는다
+    readRun++;
+    speechSynthesis.cancel();
+    endVoice();
+  }
+  if (bgm) bgm.volume = bgmVolume();
+  if (tell) toast("읽어주기를 잠시 멈췄습니다 · 닫으면 이어 읽습니다");
+}
+
+/** 열어 둔 것이 모두 닫혔으면 멈춘 곳부터 이어 읽는다. 그사이 쪽을 옮겼으면 그 쪽부터 읽는다. */
+function resumeReading() {
+  if (!reading || !held || document.hidden || videoBox || $(".panel.open")) return;
+  if (animating) { setTimeout(resumeReading, 150); return; }
+  held = false;
+  if (bgm) bgm.volume = bgmVolume();
+  const here = shownPages().includes(readPage);
+  if (!here) readFrom(shownPages()[0]);
+  else if (!M.sound.read.pages) readFrom(readPage, readChunk);
+  else if (readAudio.src && !readAudio.ended) readAudio.play().catch(() => {});
+}
+
+function setReading(on) {
+  if (on === reading) return;
+  reading = on;
+  held = false;
+  readRun++;
+  clearTimeout(followTimer);
+  hush();
+  if (on) {
+    stopPlaying();
+    // 휴대폰은 누른 그 순간에 소리를 내야 허락한다. 본문을 받는 동안 허락이 사라지지 않게 한다
+    if (M.sound.read.pages) {
+      readAudio = readAudio || new Audio();
+      readAudio.src = SILENT;
+      readAudio.play().catch(() => {});
+    } else if (window.speechSynthesis) {
+      speechSynthesis.speak(new SpeechSynthesisUtterance(""));
+    }
+    readFrom(shownPages()[0]);
+  }
+  if (bgm) bgm.volume = bgmVolume();
+  syncSound();
+}
+
+/* 메뉴 */
+function syncSound() {
+  if (!sound) return;
+  const state = { bgm: sound.bgm, flip: sound.flip, read: reading };
+  $$("#sound-menu [role=switch]").forEach((b) => b.setAttribute("aria-checked", String(state[b.dataset.sound])));
+  const vol = $("#sound-vol");
+  if (vol) vol.disabled = !sound.bgm;
+  const any = (M.sound.bgm && sound.bgm) || (M.sound.flip && sound.flip) || reading;
+  const b = $("#btn-sound");
+  b.classList.toggle("on", reading);
+  b.querySelector("path").setAttribute("d", any || M.sound.read ? ICON_SOUND : ICON_MUTE);
+}
+
+function saveSound() {
+  try { localStorage.setItem(SOUND_KEY, JSON.stringify(sound)); } catch {}
+}
+
+function toggleSound(kind) {
+  if (kind === "read") { setReading(!reading); return; }
+  sound[kind] = !sound[kind];
+  saveSound();
+  if (kind === "bgm") sound.bgm ? playBgm() : bgm.pause();
+  if (kind === "flip") playFlip();         // 켜면 어떤 소리인지 바로 들려준다
+  syncSound();
+}
+
+function openSoundMenu(open) {
+  const menu = $("#sound-menu");
+  if (!menu || !sound) return;
+  menu.hidden = !open;
+  $("#btn-sound").setAttribute("aria-expanded", String(open));
+}
+
+function setupSound() {
+  const has = M.sound, box = $("#sound");
+  if (!has || !box) return;
+  sound = { bgm: true, flip: true, vol: 0.5 };
+  try { Object.assign(sound, JSON.parse(localStorage.getItem(SOUND_KEY) || "{}")); } catch {}
+
+  const row = (kind, name) => `<button role="switch" data-sound="${kind}"><span>${name}</span><i></i></button>`;
+  $("#sound-menu").innerHTML =
+    (has.read ? row("read", "읽어주기") + `<p>보이는 쪽부터 읽고 저절로 넘어갑니다</p>` : "") +
+    (has.bgm ? row("bgm", "배경음악") +
+      `<input type="range" id="sound-vol" min="0.05" max="1" step="0.05" aria-label="배경음악 크기">` : "") +
+    (has.flip ? row("flip", "넘김 소리") : "");
+  $$("#sound-menu [role=switch]").forEach((b) => b.onclick = () => toggleSound(b.dataset.sound));
+
+  if (has.bgm) {
+    bgm = new Audio();
+    bgm.loop = true;
+    const vol = $("#sound-vol");
+    vol.value = String(sound.vol);
+    vol.oninput = () => { sound.vol = +vol.value; bgm.volume = bgmVolume(); saveSound(); };
+    // 아이폰은 웹에서 소리 크기를 못 바꾼다. 움직여도 그대로인 막대는 보이지 않게 한다
+    bgm.volume = 0.5;
+    if (bgm.volume !== 0.5) vol.remove();
+    playBgm();
+    for (const ev of ["pointerup", "click", "keydown"])
+      addEventListener(ev, () => { if (bgm.paused) playBgm(); }, true);
+  }
+
+  $("#btn-sound").onclick = () => openSoundMenu($("#sound-menu").hidden);
+  addEventListener("pointerdown", (e) => { if (!e.target.closest("#sound")) openSoundMenu(false); }, true);
+
+  // 다른 탭을 보는 동안은 조용히 있다가, 돌아오면 이어서 낸다
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      if (bgm) bgm.pause();
+      holdReading();
+    } else {
+      playBgm();
+      resumeReading();
+    }
+  });
+  addEventListener("pagehide", hush);
+  box.hidden = false;
+  app.classList.add("has-sound");
+  syncSound();
+}
+
+/* -------------------------------------------------------------------- 영상 */
+
+const posters = new Map();         // 잠긴 이북에서 풀어 둔 썸네일
+
+/** 영상 자리에 썸네일을 깐다. 자리와 비율이 다르면 잘리지 않게 안쪽에 맞춘다. */
+async function showPoster(a, { file, v }) {
+  const key = "media/" + file;
+  const img = new Image();
+  img.alt = "";
+  a.prepend(img);
+  if (!lockKey) { img.src = `./${key}.jpg?v=${v}`; return; }
+  if (!posters.has(key)) {
+    posters.set(key, loadSealed(key, `./${key}.js?v=${lockRev}`).then((s) => unseal(key, s))
+      .then((d) => URL.createObjectURL(new Blob([d], { type: "image/jpeg" }))));
+  }
+  try { img.src = await posters.get(key); } catch { posters.delete(key); img.remove(); }
+}
+
+/** 쪽 위에 넣은 영상을 책 앞에 띄워 튼다. 유튜브는 누르기 전에는 아무것도 불러오지 않는다. */
+async function openVideo(v, from) {
+  if (videoBox) return;
+  stopPlaying();
+  holdReading();
+  const box = videoBox = document.createElement("div");
+  if (bgm) bgm.pause();
+  box.id = "video";
+  box.setAttribute("role", "dialog");
+  box.setAttribute("aria-label", "영상");
+  box.innerHTML = `<div class="frame"><p>불러오는 중…</p></div><div class="foot"><button>닫기 ✕</button></div>`;
+  const frame = $(".frame", box);
+  if (v.tall) box.classList.add("tall");
+  let blob = "";
+
+  const close = () => {
+    removeEventListener("keydown", onKey, true);
+    box.remove();                          // 화면에서 빼면 재생도 멈춘다
+    if (blob) URL.revokeObjectURL(blob);
+    videoBox = null;
+    playBgm();
+    resumeReading();
+    if (from && from.isConnected) from.focus({ preventScroll: true });
+  };
+  const onKey = (e) => {
+    if (e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); close(); }
+  };
+  addEventListener("keydown", onKey, true);
+  box.onclick = (e) => { if (e.target === box) close(); };
+  $("button", box).onclick = close;
+  document.body.appendChild(box);
+  $("button", box).focus();
+
+  if (v.yt) {
+    const at = v.at ? "&start=" + v.at : "";
+    const f = document.createElement("iframe");
+    f.src = `https://www.youtube-nocookie.com/embed/${v.yt}?autoplay=1&rel=0&playsinline=1${at}`;
+    f.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
+    f.allowFullscreen = true;
+    f.referrerPolicy = "strict-origin-when-cross-origin";      // 없으면 유튜브가 재생을 거절한다
+    f.title = "영상";
+    frame.appendChild(f);
+    // 주인이 다른 사이트에서 트는 것을 막아 둔 영상도 있다
+    const a = document.createElement("a");
+    a.href = `https://youtu.be/${v.yt}` + (v.at ? "?t=" + v.at : "");
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+    a.textContent = "유튜브에서 보기";
+    $(".foot", box).prepend(a);
+    return;
+  }
+  const el = document.createElement("video");
+  el.controls = el.autoplay = el.playsInline = true;
+  const failed = () => { frame.innerHTML = "<p>영상을 불러오지 못했습니다.</p>"; };
+  el.onerror = failed;
+  try {
+    const key = "media/" + v.file;
+    if (!lockKey) el.src = `./${key}.mp4?v=${v.v}`;
+    else {
+      const data = await unseal(key, await loadSealed(key, `./${key}.js?v=${lockRev}`));
+      if (videoBox !== box) return;        // 받는 사이에 닫았다
+      el.src = blob = URL.createObjectURL(new Blob([data], { type: "video/mp4" }));
+    }
+    frame.appendChild(el);
+  } catch { failed(); }
+}
 
 /* ------------------------------------------------------------------ 북마크 */
 
@@ -721,6 +1307,102 @@ function buildBookmarks() {
     del.title = p + "쪽 북마크 삭제";
     del.setAttribute("aria-label", p + "쪽 북마크 삭제");
     del.onclick = () => removeBookmark(p);
+    li.append(go, del);
+    list.appendChild(li);
+  }
+}
+
+/* ------------------------------------------------------------------ 쪽 메모 */
+
+// 북마크처럼 이 브라우저에만 남는다. { "쪽": "글" }
+const MEMO_KEY = "pdf2ebook:memo:" + location.pathname;
+let memos = {};
+let memoPage = 0;          // 메모 칸이 가리키는 쪽
+let memoWarned = false;
+
+function loadMemos() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(MEMO_KEY) || "{}");
+    memos = Object.fromEntries(Object.entries(raw)
+      .filter(([p, t]) => +p >= 1 && typeof t === "string" && t.trim()));
+  } catch {}                // 저장소를 못 읽으면 화면에 있던 메모를 그대로 둔다
+}
+
+function setMemo(p, text) {
+  loadMemos();              // 다른 탭에서 적은 메모를 덮어쓰지 않도록 다시 읽고 고친다
+  if (text.trim()) memos[p] = text;
+  else delete memos[p];
+  try { localStorage.setItem(MEMO_KEY, JSON.stringify(memos)); }
+  catch {
+    if (!memoWarned) toast("이 브라우저에서는 메모가 저장되지 않습니다");
+    memoWarned = true;
+  }
+  buildMemos();
+  markMemo(slotL);
+  markMemo(slotR);
+  syncMemo();
+}
+
+/** 메모가 있는 쪽 모서리에 표시를 붙인다. 누르면 그 메모가 열린다. */
+function markMemo(slot) {
+  slot.querySelector(".memo-mark")?.remove();
+  const p = +slot.dataset.page;
+  if (!p || !memos[p]) return;
+  const b = document.createElement("button");
+  b.className = "memo-mark";
+  b.title = b.ariaLabel = p + "쪽 메모 보기";
+  b.onclick = () => { memoPage = p; togglePanel("memo", true); };
+  slot.querySelector(".linklayer").appendChild(b);
+}
+
+/** 메모 칸과 버튼을 지금 펼쳐진 쪽에 맞춘다. */
+function syncMemo() {
+  const shown = (spreads[cur] || []).filter(Boolean);
+  $("#btn-memo").classList.toggle("on", shown.some((p) => memos[p]));
+  if (!$("#panel-memo").classList.contains("open")) return;
+  if (!shown.includes(memoPage)) memoPage = shown[0] || 1;
+  const tabs = $("#memo-pages");
+  tabs.innerHTML = "";
+  for (const p of shown) {
+    const b = document.createElement("button");
+    b.textContent = p + "쪽";
+    b.setAttribute("aria-pressed", String(p === memoPage));
+    b.onclick = () => { memoPage = p; syncMemo(); $("#memo-text").focus(); };
+    tabs.appendChild(b);
+  }
+  const t = $("#memo-text");
+  t.setAttribute("aria-label", memoPage + "쪽 메모");
+  const text = memos[memoPage] || "";
+  if (t.value !== text && (text || t.value.trim() || document.activeElement !== t)) t.value = text;
+}
+
+function buildMemos() {
+  const list = $("#memo-list");
+  list.innerHTML = "";
+  const pages = Object.keys(memos).map(Number)
+    .filter((p) => p <= M.pageCount).sort((a, b) => a - b);
+  if (!pages.length) {
+    const li = document.createElement("li");
+    li.className = "empty";
+    li.textContent = "아직 없습니다.";
+    list.appendChild(li);
+    return;
+  }
+  for (const p of pages) {
+    const li = document.createElement("li");
+    const go = document.createElement("button");
+    go.className = "go";
+    const no = document.createElement("b"), text = document.createElement("span");
+    no.textContent = p + "쪽";
+    text.textContent = memos[p];
+    go.append(no, text);
+    go.onclick = () => { memoPage = p; goToPage(p); syncMemo(); if (innerWidth < 820) closePanels(); };
+    const del = document.createElement("button");
+    del.className = "del";
+    del.textContent = "✕";
+    del.title = p + "쪽 메모 삭제";
+    del.setAttribute("aria-label", p + "쪽 메모 삭제");
+    del.onclick = () => { if (confirm(p + "쪽 메모를 지울까요?")) setMemo(p, ""); };
     li.append(go, del);
     list.appendChild(li);
   }
@@ -847,6 +1529,8 @@ function syncUI() {
   bm.title = marked ? "북마크 해제 (B)" : "북마크 (B)";
   // 색만 CSS에 맡기지 않고 리본 채움도 직접 준다 (스타일이 안 실려도 상태가 보이도록)
   bm.querySelector("path").setAttribute("fill", marked ? "currentColor" : "none");
+  syncMemo();
+  followReading();
   $$("#thumb-grid .thumb").forEach((t) => {
     t.classList.toggle("current", shown.includes(+t.dataset.page));
   });
@@ -870,16 +1554,27 @@ function togglePanel(name, force) {
   $$(".tool[data-panel]").forEach((b) =>
     b.setAttribute("aria-expanded", String(b.dataset.panel === name && willOpen)));
 
+  // 메모는 지면을 보면서 적으므로, 넓은 화면에서는 책을 가리지 않고 옆으로 비킨다
+  app.classList.toggle("memo-open", name === "memo" && willOpen);
+
   if (willOpen) {
     panel.hidden = false;
     panel.getBoundingClientRect();
     panel.classList.add("open");
     app.classList.add("panel-open");
+    holdReading(true);
     if (name === "thumbs") buildThumbs();
+    if (name === "memo") {
+      stopPlaying();
+      syncMemo();
+      // 휴대폰에서는 자판이 바로 올라와 목록을 가리므로, 칸을 눌렀을 때만 뜨게 둔다
+      if (!matchMedia("(pointer: coarse)").matches) setTimeout(() => $("#memo-text").focus(), 260);
+    }
     if (name === "search") { loadSearch(); setTimeout(() => $("#search-input").focus(), 260); }
   } else {
     panel.classList.remove("open");
     app.classList.remove("panel-open");
+    resumeReading();
     setTimeout(() => { if (!panel.classList.contains("open")) panel.hidden = true; }, 280);
   }
 }
@@ -1033,6 +1728,7 @@ function bindEvents() {
 
   $("#btn-play").onclick = togglePlay;
   $("#btn-bookmark").onclick = toggleBookmark;
+  $("#memo-text").oninput = (e) => setMemo(memoPage, e.target.value);
   $("#btn-share").onclick = onShare;
   addEventListener("pointerdown", (e) => {
     if (!e.target.closest(".share")) closeShareMenu();
@@ -1088,6 +1784,7 @@ function bindEvents() {
 
   // 키보드
   addEventListener("keydown", (e) => {
+    if (videoBox) return;                  // 영상을 보는 동안 책장이 넘어가지 않게 한다
     const typing = /^(INPUT|TEXTAREA)$/.test(e.target.tagName);
     if (typing) {
       if (e.key === "Escape") { e.target.blur(); closePanels(); }
@@ -1098,6 +1795,12 @@ function bindEvents() {
       $("#btn-share").focus();
       return;
     }
+    if (e.key === "Escape" && sound && !$("#sound-menu").hidden) {
+      openSoundMenu(false);
+      $("#btn-sound").focus();
+      return;
+    }
+    if (/^(BUTTON)$/.test(e.target.tagName) && e.key === " " && e.target.closest("#sound")) return;
     // Ctrl+L(주소창)·Cmd+L은 브라우저에 맡긴다
     if (/^[lLㅣ]$/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) { onShare(); return; }
     switch (e.key) {
@@ -1115,6 +1818,8 @@ function bindEvents() {
       case "d": case "D": case "ㅇ": $("#btn-spread").click(); break;
       case "s": case "S": case "ㄴ": togglePlay(); break;
       case "b": case "B": case "ㅠ": toggleBookmark(); break;
+      case "m": case "M": case "ㅡ": e.preventDefault(); togglePanel("memo"); break;
+      case "a": case "A": case "ㅁ": if (sound) openSoundMenu($("#sound-menu").hidden); break;
       case "p": case "P": case "ㅔ": e.preventDefault(); printSpread(); break;
     }
   });
@@ -1301,6 +2006,77 @@ function askPassword(pub) {
   });
 }
 
+/** 돌아갈 책장 주소. 책장에서 연 것이 아니면 "".
+ *
+ *  책장 폴더에 함께 담긴 이북은 manifest에 적혀 있다(inside). 따로 올려 둔 이북은 책장이
+ *  주소 끝에 ?shelf=… 를 붙여 연다. 아무 주소나 넣어 남을 속이는 데 쓰지 못하게, 같은
+ *  사이트이거나 방금 떠나온 사이트일 때만 믿는다. 읽은 뒤에는 주소창에서 지운다. */
+function shelfAddress(inside) {
+  if (inside) return inside;
+  const key = "pdf2ebook:shelf:" + location.pathname;
+  const here = new URL(location.href);
+  const given = here.searchParams.get("shelf");
+  let ok = "";
+  if (given) {
+    try {
+      const u = new URL(given);
+      const from = document.referrer ? new URL(document.referrer).origin : "";
+      if (/^https?:$/.test(u.protocol) && (u.origin === location.origin || u.origin === from)) ok = u.href;
+    } catch {}
+    here.searchParams.delete("shelf");
+    history.replaceState(null, "", here.pathname + here.search + here.hash);
+  }
+  try {
+    if (ok) sessionStorage.setItem(key, ok);         // 새로고침해도 버튼이 남게
+    else ok = sessionStorage.getItem(key) || "";
+  } catch {}
+  return ok;
+}
+
+/** 이북을 열 때 고객사 로고를 잠깐 보여 준다. 누르거나 아무 키나 치면 바로 넘어간다.
+ *  새로고침할 때마다 나오면 성가시므로 탭 하나에서 한 번만 보여 준다. */
+async function showIntro(logo) {
+  if (!logo) return;
+  const key = "pdf2ebook:intro:" + location.pathname;
+  try {
+    if (sessionStorage.getItem(key) === logo.v) return;
+    sessionStorage.setItem(key, logo.v);
+  } catch {}
+
+  const box = document.createElement("div");
+  box.id = "intro";
+  box.style.background = logo.bg;
+  const img = new Image();
+  img.alt = "";
+  img.src = logo.src;
+  box.appendChild(img);
+  document.body.appendChild(box);
+
+  let onKey;
+  const skip = new Promise((done) => {
+    box.onclick = done;
+    onKey = (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      done();
+    };
+    addEventListener("keydown", onKey, true);
+  });
+  const play = async () => {
+    // 로고를 못 받아도 책은 열려야 한다
+    const ok = await Promise.race([img.decode().then(() => true, () => false), wait(3000)]);
+    if (!ok) return;
+    box.classList.add("show");
+    await wait(1700);
+  };
+  await Promise.race([skip, play()]);
+  removeEventListener("keydown", onKey, true);
+  box.classList.add("out");
+  await wait(350);
+  box.remove();
+}
+
 async function init() {
   // manifest.js(<script>로 읽힘)가 있으면 그것을 쓴다. file://로 더블클릭해 열 때와
   // .json을 막거나 모르는 서버에서도 열리게 하려는 것. 없으면 예전처럼 json을 읽는다.
@@ -1315,8 +2091,15 @@ async function init() {
   }
 
   document.title = M.title;
+  const shelf = shelfAddress(M.shelf);      // 책장에 담길 때 잠긴 이북이라도 겉에만 적힌다
   if (M.locked) M = await askPassword(M);
+  showIntro(M.logo);        // 기다리지 않는다. 로고가 보이는 동안 뒤에서 책을 준비한다
   $("#title").textContent = M.title;
+  if (shelf) {
+    $("#btn-shelf").href = shelf;
+    $("#btn-shelf").hidden = false;
+    app.classList.add("in-shelf");
+  }
   $("#pagetotal").textContent = M.pageCount + "쪽";
   slider.max = String(M.pageCount);
 
@@ -1333,6 +2116,8 @@ async function init() {
   buildTOC();
   loadBookmarks();
   buildBookmarks();
+  loadMemos();
+  buildMemos();
 
   const m = location.hash.match(/p=(\d+)/);
   cur = m ? spreadOfPage(clamp(+m[1], 1, M.pageCount)) : 0;
@@ -1340,6 +2125,7 @@ async function init() {
   layout();
   render(true);
   bindEvents();
+  setupSound();
 
   // 첫 화면 이미지가 실제로 그려진 뒤에 로더를 걷는다
   const s = spreads[cur];
